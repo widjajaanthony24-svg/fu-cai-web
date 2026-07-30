@@ -32,6 +32,53 @@ async function initSchema() {
       await pool.query('INSERT INTO menus (nama, bumbu, harga) VALUES ($1,$2,$3)', [nama, bumbu, harga]);
     }
   }
+
+  await runOnce('v2-backfill-biaya-tetap', async () => {
+    // Tandai kategori yang lazimnya biaya tetap bulanan. Sekali saja —
+    // sesudah ini user bebas mengubahnya tanpa ditimpa ulang saat restart.
+    await pool.query(
+      `UPDATE expenses SET is_tetap = true
+        WHERE kategori IN ('Gaji','Sewa','Perizinan','Listrik & Air')`
+    );
+  });
+
+  await runOnce('v2-backfill-snapshot-penjualan', async () => {
+    // Bekukan harga/HPP/komisi untuk penjualan yang tercatat sebelum
+    // kolom snapshot ada. Pakai asumsi yang berlaku sekarang — itu satu-
+    // satunya angka yang tersedia untuk baris lama, dan setelah dibekukan
+    // laporan bulan-bulan itu tidak akan bergeser lagi.
+    await pool.query(`
+      UPDATE sales s SET
+        harga_snapshot = COALESCE(s.harga_snapshot, CASE
+          WHEN s.channel = 'dinein' THEN m.harga
+          ELSE COALESCE(m.harga_delivery, m.harga * (1 + cfg.markup_delivery))
+        END),
+        hpp_snapshot = COALESCE(s.hpp_snapshot,
+          (cfg.berat_ayam_gram / 1000.0) * cfg.harga_ayam_per_kg
+          + cfg.nasi_per_porsi + cfg.sayur_per_porsi + cfg.minyak_gas_per_porsi
+          + CASE WHEN s.channel = 'dinein' THEN cfg.kemasan_dinein_per_porsi
+                 ELSE cfg.kemasan_per_porsi END
+          + m.bumbu),
+        komisi_persen_snapshot = COALESCE(s.komisi_persen_snapshot, CASE s.channel
+          WHEN 'gofood' THEN cfg.komisi_gofood
+          WHEN 'grabfood' THEN cfg.komisi_grabfood
+          WHEN 'shopeefood' THEN cfg.komisi_shopeefood
+          ELSE 0 END)
+      FROM menus m, settings cfg
+      WHERE m.id = s.menu_id AND cfg.id = 1
+        AND (s.harga_snapshot IS NULL OR s.hpp_snapshot IS NULL OR s.komisi_persen_snapshot IS NULL)
+    `);
+  });
+}
+
+// Menjalankan migrasi data tepat satu kali, dicatat di tabel migrations.
+async function runOnce(name, fn) {
+  const { rowCount } = await pool.query(
+    'INSERT INTO migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING',
+    [name]
+  );
+  if (rowCount === 0) return; // sudah pernah dijalankan
+  await fn();
 }
 
 module.exports = { pool, query, initSchema };

@@ -79,3 +79,51 @@ CREATE TABLE IF NOT EXISTS stock_ayam (
 CREATE INDEX IF NOT EXISTS idx_sales_tanggal ON sales(tanggal);
 CREATE INDEX IF NOT EXISTS idx_expenses_tanggal ON expenses(tanggal);
 CREATE INDEX IF NOT EXISTS idx_stock_tanggal ON stock_ayam(tanggal);
+
+/* =====================================================================
+   MIGRASI v2 — semua idempotent, aman dijalankan ulang setiap boot.
+   ===================================================================== */
+
+/* --- Kemasan dipisah per channel -------------------------------------
+   Dine-in makan di piring, bukan box sekali pakai. Sebelumnya semua
+   channel kena kemasan_per_porsi, jadi HPP dine-in ketinggian.
+   kemasan_per_porsi sekarang khusus delivery.                        */
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS kemasan_dinein_per_porsi NUMERIC NOT NULL DEFAULT 500;
+
+/* --- Markup harga delivery ------------------------------------------
+   Dipakai kalau sebuah menu belum punya harga_delivery sendiri.
+   0.25 = harga delivery 25% di atas harga dine-in, untuk menutup
+   komisi platform 20-27%.                                            */
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS markup_delivery NUMERIC NOT NULL DEFAULT 0.25;
+
+/* --- Pajak & kas ----------------------------------------------------- */
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS pph_final_persen NUMERIC NOT NULL DEFAULT 0.005;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS cadangan_kas_persen NUMERIC NOT NULL DEFAULT 0.20;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS target_waste_persen NUMERIC NOT NULL DEFAULT 0.03;
+
+/* --- Harga khusus delivery per menu (NULL = pakai markup global) ----- */
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS harga_delivery NUMERIC;
+
+/* --- SNAPSHOT BIAYA: perbaikan akuntansi paling penting --------------
+   Sebelumnya laporan bulan lalu dihitung ulang pakai asumsi harga
+   HARI INI, jadi laba bulan lalu bisa berubah sendiri saat harga ayam
+   diperbarui — padahal bagi hasilnya sudah dibagi. Sekarang harga jual,
+   HPP, dan % komisi dibekukan di baris penjualan saat dicatat.        */
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS harga_snapshot NUMERIC;
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS hpp_snapshot NUMERIC;
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS komisi_persen_snapshot NUMERIC;
+
+/* --- Biaya tetap vs variabel (wajib untuk hitung BEP) ---------------- */
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS is_tetap BOOLEAN NOT NULL DEFAULT false;
+
+/* --- Waste jadi tipe tersendiri, dipisah dari koreksi stok ----------- */
+ALTER TABLE stock_ayam DROP CONSTRAINT IF EXISTS stock_ayam_tipe_check;
+ALTER TABLE stock_ayam ADD CONSTRAINT stock_ayam_tipe_check
+  CHECK (tipe IN ('masuk','keluar','waste'));
+
+/* Penanda migrasi sekali-jalan. Dipakai db.js supaya backfill data lama
+   tidak menimpa keputusan user setiap kali server restart.            */
+CREATE TABLE IF NOT EXISTS migrations (
+  name TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ DEFAULT now()
+);

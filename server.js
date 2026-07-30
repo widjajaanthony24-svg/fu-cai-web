@@ -95,26 +95,66 @@ app.get('/api/me', (req, res) => {
 });
 
 /* ---------------- SETTINGS ---------------- */
+// Allowlist, jadi menambah asumsi baru tidak perlu menggeser nomor
+// parameter satu per satu (sumber bug yang gampang kejadian).
+const SETTING_FIELDS = [
+  'harga_ayam_per_kg', 'berat_ayam_gram', 'nasi_per_porsi', 'sayur_per_porsi',
+  'minyak_gas_per_porsi', 'kemasan_per_porsi', 'kemasan_dinein_per_porsi',
+  'hari_buka_per_bulan', 'target_porsi_per_hari',
+  'komisi_gofood', 'komisi_grabfood', 'komisi_shopeefood',
+  'stok_ayam_minimum_kg', 'markup_delivery', 'pph_final_persen',
+  'cadangan_kas_persen', 'target_waste_persen',
+];
+
 app.get('/api/settings', requireAuth, async (req, res) => {
   const { rows } = await query('SELECT * FROM settings WHERE id=1');
   res.json(rows[0]);
 });
 app.put('/api/settings', requireAuth, async (req, res) => {
-  const s = req.body;
-  const { rows } = await query(
-    `UPDATE settings SET
-      harga_ayam_per_kg=$1, berat_ayam_gram=$2, nasi_per_porsi=$3, sayur_per_porsi=$4,
-      minyak_gas_per_porsi=$5, kemasan_per_porsi=$6, hari_buka_per_bulan=$7,
-      target_porsi_per_hari=$8, komisi_gofood=$9, komisi_grabfood=$10, komisi_shopeefood=$11,
-      stok_ayam_minimum_kg=$12
-     WHERE id=1 RETURNING *`,
-    [s.harga_ayam_per_kg, s.berat_ayam_gram, s.nasi_per_porsi, s.sayur_per_porsi,
-     s.minyak_gas_per_porsi, s.kemasan_per_porsi, s.hari_buka_per_bulan,
-     s.target_porsi_per_hari, s.komisi_gofood, s.komisi_grabfood, s.komisi_shopeefood,
-     s.stok_ayam_minimum_kg]
-  );
-  res.json(rows[0]);
+  try {
+    const keys = SETTING_FIELDS.filter((k) => {
+      const v = req.body[k];
+      return v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+    });
+    if (!keys.length) return res.status(400).json({ error: 'Tidak ada pengaturan yang dikirim.' });
+    const assigns = keys.map((k, i) => `${k}=$${i + 1}`).join(', ');
+    const { rows } = await query(
+      `UPDATE settings SET ${assigns} WHERE id=1 RETURNING *`,
+      keys.map((k) => Number(req.body[k]))
+    );
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Gagal menyimpan pengaturan.' });
+  }
 });
+
+/* ---------------- helper harga & biaya per channel ----------------
+   Dine-in dan delivery punya struktur biaya yang berbeda: delivery
+   kena komisi platform 20-27% dan pakai kemasan sekali pakai, dine-in
+   tidak. Menjual dengan satu harga untuk keduanya berarti margin
+   delivery diam-diam separuh dine-in.                              */
+function hargaUntuk(menu, channel, s) {
+  if (channel === 'dinein') return Number(menu.harga);
+  if (menu.harga_delivery !== null && menu.harga_delivery !== undefined) {
+    return Number(menu.harga_delivery);
+  }
+  return Number(menu.harga) * (1 + Number(s.markup_delivery));
+}
+function baseCostUntuk(channel, s) {
+  const kemasan = channel === 'dinein'
+    ? Number(s.kemasan_dinein_per_porsi)
+    : Number(s.kemasan_per_porsi);
+  return (Number(s.berat_ayam_gram) / 1000) * Number(s.harga_ayam_per_kg)
+    + Number(s.nasi_per_porsi) + Number(s.sayur_per_porsi)
+    + Number(s.minyak_gas_per_porsi) + kemasan;
+}
+function komisiUntuk(channel, s) {
+  if (channel === 'gofood') return Number(s.komisi_gofood);
+  if (channel === 'grabfood') return Number(s.komisi_grabfood);
+  if (channel === 'shopeefood') return Number(s.komisi_shopeefood);
+  return 0;
+}
 
 /* ---------------- MENUS ---------------- */
 app.get('/api/menus', requireAuth, async (req, res) => {
@@ -122,18 +162,22 @@ app.get('/api/menus', requireAuth, async (req, res) => {
   res.json(rows);
 });
 app.post('/api/menus', requireAuth, async (req, res) => {
-  const { nama, bumbu, harga } = req.body;
+  const { nama, bumbu, harga, harga_delivery } = req.body;
+  const hd = harga_delivery === '' || harga_delivery === undefined || harga_delivery === null
+    ? null : Number(harga_delivery);
   const { rows } = await query(
-    'INSERT INTO menus (nama, bumbu, harga, created_by) VALUES ($1,$2,$3,$4) RETURNING *',
-    [nama, bumbu, harga, req.session.userId]
+    'INSERT INTO menus (nama, bumbu, harga, harga_delivery, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    [nama, bumbu, harga, hd, req.session.userId]
   );
   res.json(rows[0]);
 });
 app.put('/api/menus/:id', requireAuth, async (req, res) => {
-  const { nama, bumbu, harga } = req.body;
+  const { nama, bumbu, harga, harga_delivery } = req.body;
+  const hd = harga_delivery === '' || harga_delivery === undefined || harga_delivery === null
+    ? null : Number(harga_delivery);
   const { rows } = await query(
-    'UPDATE menus SET nama=$1, bumbu=$2, harga=$3 WHERE id=$4 AND deleted_at IS NULL RETURNING *',
-    [nama, bumbu, harga, req.params.id]
+    'UPDATE menus SET nama=$1, bumbu=$2, harga=$3, harga_delivery=$4 WHERE id=$5 AND deleted_at IS NULL RETURNING *',
+    [nama, bumbu, harga, hd, req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Menu tidak ditemukan' });
   res.json(rows[0]);
@@ -157,12 +201,34 @@ app.get('/api/sales', requireAuth, async (req, res) => {
   res.json(rows);
 });
 app.post('/api/sales', requireAuth, async (req, res) => {
-  const { tanggal, menu_id, qty, channel } = req.body;
-  const { rows } = await query(
-    'INSERT INTO sales (tanggal, menu_id, qty, channel, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-    [tanggal, menu_id, qty, channel, req.session.userId]
-  );
-  res.json(rows[0]);
+  try {
+    const { tanggal, menu_id, qty, channel } = req.body;
+    // Bekukan harga jual, HPP, dan % komisi yang berlaku SAAT INI ke baris
+    // penjualan. Tanpa ini, memperbarui harga ayam bulan depan akan
+    // menulis ulang laba bulan-bulan yang bagi hasilnya sudah dibagi.
+    const [menuRes, cfgRes] = await Promise.all([
+      query('SELECT * FROM menus WHERE id=$1 AND deleted_at IS NULL', [menu_id]),
+      query('SELECT * FROM settings WHERE id=1'),
+    ]);
+    if (!menuRes.rows.length) return res.status(404).json({ error: 'Menu tidak ditemukan.' });
+    const menu = menuRes.rows[0];
+    const s = cfgRes.rows[0];
+
+    const harga = hargaUntuk(menu, channel, s);
+    const hpp = baseCostUntuk(channel, s) + Number(menu.bumbu);
+    const komisiPersen = komisiUntuk(channel, s);
+
+    const { rows } = await query(
+      `INSERT INTO sales (tanggal, menu_id, qty, channel, created_by,
+                          harga_snapshot, hpp_snapshot, komisi_persen_snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [tanggal, menu_id, qty, channel, req.session.userId, harga, hpp, komisiPersen]
+    );
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Gagal menyimpan penjualan.' });
+  }
 });
 app.delete('/api/sales/:id', requireAuth, async (req, res) => {
   await query('UPDATE sales SET deleted_at=now() WHERE id=$1', [req.params.id]);
@@ -181,10 +247,11 @@ app.get('/api/expenses', requireAuth, async (req, res) => {
   res.json(rows);
 });
 app.post('/api/expenses', requireAuth, async (req, res) => {
-  const { tanggal, kategori, jumlah, catatan } = req.body;
+  const { tanggal, kategori, jumlah, catatan, is_tetap } = req.body;
   const { rows } = await query(
-    'INSERT INTO expenses (tanggal, kategori, jumlah, catatan, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-    [tanggal, kategori, jumlah, catatan || null, req.session.userId]
+    `INSERT INTO expenses (tanggal, kategori, jumlah, catatan, is_tetap, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [tanggal, kategori, jumlah, catatan || null, !!is_tetap, req.session.userId]
   );
   res.json(rows[0]);
 });
@@ -232,51 +299,143 @@ app.delete('/api/stock/:id', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------------- helper: compute report for a month ---------------- */
+/* ---------------- helper: compute report for a month ----------------
+   Angka penjualan dibaca dari snapshot yang dibekukan saat transaksi
+   dicatat, dengan COALESCE ke asumsi berjalan hanya untuk baris lama
+   yang belum sempat di-backfill. Efeknya: laporan bulan yang sudah
+   ditutup tidak berubah lagi walau harga bahan diperbarui.          */
 async function computeReport(month) {
   const settingsRes = await query('SELECT * FROM settings WHERE id=1');
   const s = settingsRes.rows[0];
-  const commissionFor = (channel) => {
-    if (channel === 'gofood') return Number(s.komisi_gofood);
-    if (channel === 'grabfood') return Number(s.komisi_grabfood);
-    if (channel === 'shopeefood') return Number(s.komisi_shopeefood);
-    return 0;
-  };
-  const baseCost = (Number(s.berat_ayam_gram) / 1000) * Number(s.harga_ayam_per_kg)
-    + Number(s.nasi_per_porsi) + Number(s.sayur_per_porsi) + Number(s.minyak_gas_per_porsi) + Number(s.kemasan_per_porsi);
 
   const salesRes = await query(
-    `SELECT s.qty, s.channel, m.harga, m.bumbu, m.nama FROM sales s
-     JOIN menus m ON m.id = s.menu_id
-     WHERE s.deleted_at IS NULL AND date_trunc('month', s.tanggal) = $1::date`,
-    [month + '-01']
+    `SELECT s.qty, s.channel, s.menu_id, m.nama,
+            COALESCE(s.harga_snapshot, CASE
+              WHEN s.channel='dinein' THEN m.harga
+              ELSE COALESCE(m.harga_delivery, m.harga * (1 + $2::numeric))
+            END) AS harga,
+            COALESCE(s.hpp_snapshot, $3::numeric
+              + CASE WHEN s.channel='dinein' THEN $4::numeric ELSE $5::numeric END
+              + m.bumbu) AS hpp_porsi,
+            COALESCE(s.komisi_persen_snapshot, CASE s.channel
+              WHEN 'gofood' THEN $6::numeric
+              WHEN 'grabfood' THEN $7::numeric
+              WHEN 'shopeefood' THEN $8::numeric
+              ELSE 0 END) AS komisi_persen
+       FROM sales s JOIN menus m ON m.id = s.menu_id
+      WHERE s.deleted_at IS NULL AND date_trunc('month', s.tanggal) = $1::date`,
+    [
+      month + '-01',
+      Number(s.markup_delivery),
+      // bagian base cost tanpa kemasan, supaya kemasan bisa dipilih per channel
+      (Number(s.berat_ayam_gram) / 1000) * Number(s.harga_ayam_per_kg)
+        + Number(s.nasi_per_porsi) + Number(s.sayur_per_porsi) + Number(s.minyak_gas_per_porsi),
+      Number(s.kemasan_dinein_per_porsi),
+      Number(s.kemasan_per_porsi),
+      Number(s.komisi_gofood), Number(s.komisi_grabfood), Number(s.komisi_shopeefood),
+    ]
   );
   const expRes = await query(
-    `SELECT kategori, jumlah FROM expenses WHERE deleted_at IS NULL AND date_trunc('month', tanggal) = $1::date`,
+    `SELECT kategori, jumlah, is_tetap FROM expenses
+      WHERE deleted_at IS NULL AND date_trunc('month', tanggal) = $1::date`,
+    [month + '-01']
+  );
+  const stokRes = await query(
+    `SELECT tipe, COALESCE(SUM(jumlah_kg),0)::float AS kg FROM stock_ayam
+      WHERE deleted_at IS NULL AND date_trunc('month', tanggal) = $1::date
+      GROUP BY tipe`,
     [month + '-01']
   );
 
-  let pendapatanKotor = 0, komisi = 0, hpp = 0;
-  const perMenu = {};
+  let pendapatanKotor = 0, komisi = 0, hpp = 0, totalPorsi = 0;
+  const perMenu = {};      // ranking berdasarkan kontribusi margin, bukan cuma qty
+  const perChannel = {};
   for (const row of salesRes.rows) {
     const harga = Number(row.harga), qty = Number(row.qty);
-    const hppRow = baseCost + Number(row.bumbu);
-    pendapatanKotor += harga * qty;
-    komisi += harga * qty * commissionFor(row.channel);
-    hpp += hppRow * qty;
-    perMenu[row.nama] = (perMenu[row.nama] || 0) + qty;
+    const hppPorsi = Number(row.hpp_porsi);
+    const kPersen = Number(row.komisi_persen);
+    const omzet = harga * qty;
+    const kom = omzet * kPersen;
+    const cm = omzet - kom - hppPorsi * qty; // contribution margin
+
+    pendapatanKotor += omzet;
+    komisi += kom;
+    hpp += hppPorsi * qty;
+    totalPorsi += qty;
+
+    const pm = perMenu[row.nama] || (perMenu[row.nama] = { porsi: 0, omzet: 0, cm: 0 });
+    pm.porsi += qty; pm.omzet += omzet; pm.cm += cm;
+
+    const pc = perChannel[row.channel] || (perChannel[row.channel] = { porsi: 0, omzet: 0, komisi: 0, cm: 0 });
+    pc.porsi += qty; pc.omzet += omzet; pc.komisi += kom; pc.cm += cm;
   }
-  const totalPengeluaran = expRes.rows.reduce((acc, r) => acc + Number(r.jumlah), 0);
+  Object.values(perMenu).forEach((m) => { m.cmPerPorsi = m.porsi ? m.cm / m.porsi : 0; });
+  Object.values(perChannel).forEach((c) => {
+    c.cmPerPorsi = c.porsi ? c.cm / c.porsi : 0;
+    c.marginPersen = c.omzet ? c.cm / c.omzet : 0;
+  });
+
+  let totalPengeluaran = 0, biayaTetap = 0, biayaVariabel = 0;
   const byKategori = {};
-  expRes.rows.forEach(r => { byKategori[r.kategori] = (byKategori[r.kategori] || 0) + Number(r.jumlah); });
+  expRes.rows.forEach((r) => {
+    const j = Number(r.jumlah);
+    totalPengeluaran += j;
+    if (r.is_tetap) biayaTetap += j; else biayaVariabel += j;
+    byKategori[r.kategori] = (byKategori[r.kategori] || 0) + j;
+  });
 
   const pendapatanBersih = pendapatanKotor - komisi;
   const labaKotor = pendapatanBersih - hpp;
   const labaBersih = labaKotor - totalPengeluaran;
 
+  // Pajak & kas. PPh Final UMKM dihitung dari omzet bruto (0,5%), bukan
+  // dari laba — itu memang cara hitungnya, jadi tetap kena walau rugi.
+  const pphFinal = pendapatanKotor * Number(s.pph_final_persen);
+  const labaSetelahPajak = labaBersih - pphFinal;
+  const cadanganKas = Math.max(0, labaSetelahPajak) * Number(s.cadangan_kas_persen);
+  const labaDibagikan = labaSetelahPajak - cadanganKas;
+
+  // BEP: berapa porsi harus terjual supaya biaya tetap tertutup.
+  const cmPerPorsi = totalPorsi ? (pendapatanBersih - hpp) / totalPorsi : 0;
+  const hariBuka = Number(s.hari_buka_per_bulan) || 26;
+  const bepPorsiBulan = cmPerPorsi > 0 ? biayaTetap / cmPerPorsi : null;
+  const hargaNetRata = totalPorsi ? pendapatanBersih / totalPorsi : 0;
+  const bep = {
+    biayaTetap,
+    cmPerPorsi,
+    porsiPerBulan: bepPorsiBulan,
+    porsiPerHari: bepPorsiBulan !== null ? bepPorsiBulan / hariBuka : null,
+    omzetPerBulan: bepPorsiBulan !== null ? bepPorsiBulan * hargaNetRata : null,
+    porsiAktual: totalPorsi,
+    hariBuka,
+    tercapai: bepPorsiBulan !== null ? totalPorsi >= bepPorsiBulan : null,
+    progressPersen: bepPorsiBulan ? totalPorsi / bepPorsiBulan : null,
+  };
+
+  // Waste ayam bulan ini. KPI hidup-mati F&B; target wajar di bawah 3%.
+  let kgMasuk = 0, kgWaste = 0, kgKoreksi = 0;
+  stokRes.rows.forEach((r) => {
+    if (r.tipe === 'masuk') kgMasuk = Number(r.kg);
+    else if (r.tipe === 'waste') kgWaste = Number(r.kg);
+    else kgKoreksi = Number(r.kg);
+  });
+  const waste = {
+    kg: kgWaste,
+    kgMasuk,
+    kgKoreksi,
+    persen: kgMasuk > 0 ? kgWaste / kgMasuk : 0,
+    target: Number(s.target_waste_persen),
+    rupiah: kgWaste * Number(s.harga_ayam_per_kg),
+  };
+
   return {
     month, pendapatanKotor, komisi, pendapatanBersih, hpp, labaKotor,
-    totalPengeluaran, labaBersih, byKategori, perMenu,
+    totalPengeluaran, biayaTetap, biayaVariabel, labaBersih,
+    pphFinal, labaSetelahPajak, cadanganKas, labaDibagikan,
+    marginPersen: pendapatanKotor ? labaBersih / pendapatanKotor : 0,
+    byKategori, perMenu, perChannel, bep, waste, totalPorsi,
+    targetPorsiPerHari: Number(s.target_porsi_per_hari),
+    targetPorsiPerBulan: Number(s.target_porsi_per_hari) * hariBuka,
     jumlahTransaksi: salesRes.rows.length, jumlahPengeluaran: expRes.rows.length,
   };
 }
@@ -296,17 +455,23 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   const report = await computeReport(thisMonth);
 
   const todayRes = await query(
-    `SELECT s.qty, m.harga FROM sales s JOIN menus m ON m.id=s.menu_id WHERE s.deleted_at IS NULL AND s.tanggal = $1`,
+    `SELECT s.qty, COALESCE(s.harga_snapshot, m.harga) AS harga
+       FROM sales s JOIN menus m ON m.id=s.menu_id
+      WHERE s.deleted_at IS NULL AND s.tanggal = $1`,
     [today]
   );
   const pendapatanHariIni = todayRes.rows.reduce((a, r) => a + Number(r.harga) * Number(r.qty), 0);
   const porsiHariIni = todayRes.rows.reduce((a, r) => a + Number(r.qty), 0);
-  const porsiBulanIni = Object.values(report.perMenu).reduce((a, b) => a + b, 0);
+  const porsiBulanIni = report.totalPorsi;
 
-  // stock
+  // stock — 'keluar' dan 'waste' dua-duanya mengurangi stok, jadi harus
+  // diakumulasi. Menugaskan (bukan menambah) akan membuang salah satunya.
   const stockRes = await query(`SELECT tipe, SUM(jumlah_kg)::float AS total FROM stock_ayam WHERE deleted_at IS NULL GROUP BY tipe`);
   let stokMasuk = 0, stokKeluarManual = 0;
-  stockRes.rows.forEach(r => { if (r.tipe === 'masuk') stokMasuk = r.total; else stokKeluarManual = r.total; });
+  stockRes.rows.forEach(r => {
+    if (r.tipe === 'masuk') stokMasuk += Number(r.total);
+    else stokKeluarManual += Number(r.total); // 'keluar' + 'waste'
+  });
   const settingsRes = await query('SELECT * FROM settings WHERE id=1');
   const s = settingsRes.rows[0];
   const consumedKgRes = await query(
@@ -338,6 +503,11 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     pendapatanHariIni, porsiHariIni,
     pendapatanBulanIni: report.pendapatanKotor, porsiBulanIni,
     labaBersihBulanIni: report.labaBersih,
+    marginPersen: report.marginPersen,
+    targetPorsiPerHari: report.targetPorsiPerHari,
+    bep: report.bep,
+    waste: report.waste,
+    perChannel: report.perChannel,
     stokAyamSaatIni, stokAyamMinimum: Number(s.stok_ayam_minimum_kg),
     activity: activityRes.rows,
   });
@@ -348,17 +518,52 @@ app.post('/api/ai-insight', requireAuth, async (req, res) => {
   try {
     const month = req.body.month || new Date().toISOString().slice(0, 7);
     const report = await computeReport(month);
-    const prompt = `Data usaha Fú Cái (fried chicken rice bowl) bulan ${month}:
-- Pendapatan kotor: Rp${Math.round(report.pendapatanKotor)}
-- Komisi platform delivery: Rp${Math.round(report.komisi)}
-- HPP: Rp${Math.round(report.hpp)}
-- Total pengeluaran operasional: Rp${Math.round(report.totalPengeluaran)}
-- Laba bersih: Rp${Math.round(report.labaBersih)}
-- Penjualan per menu (porsi): ${JSON.stringify(report.perMenu)}
-- Rincian pengeluaran: ${JSON.stringify(report.byKategori)}
-- Jumlah transaksi tercatat: ${report.jumlahTransaksi}
+    const r0 = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
+    const p1 = (n) => (n * 100).toFixed(1) + '%';
 
-Berikan 3-5 insight/saran praktis berdasarkan data di atas.`;
+    const menuLines = Object.entries(report.perMenu)
+      .sort((a, b) => b[1].cm - a[1].cm)
+      .map(([nama, m]) => `  - ${nama}: ${m.porsi} porsi, margin kontribusi ${r0(m.cm)} (${r0(m.cmPerPorsi)}/porsi)`)
+      .join('\n') || '  (belum ada penjualan)';
+    const channelLines = Object.entries(report.perChannel)
+      .map(([c, v]) => `  - ${c}: ${v.porsi} porsi, omzet ${r0(v.omzet)}, komisi ${r0(v.komisi)}, margin ${p1(v.marginPersen)} (${r0(v.cmPerPorsi)}/porsi)`)
+      .join('\n') || '  (belum ada penjualan)';
+    const bepLine = report.bep.porsiPerBulan === null
+      ? 'BEP belum bisa dihitung (margin kontribusi per porsi masih nol/negatif).'
+      : `BEP ${Math.ceil(report.bep.porsiPerBulan)} porsi/bulan = ${Math.ceil(report.bep.porsiPerHari)} porsi/hari `
+        + `(${report.bep.hariBuka} hari buka). Aktual ${report.bep.porsiAktual} porsi `
+        + `(${p1(report.bep.progressPersen)} dari BEP) — ${report.bep.tercapai ? 'SUDAH balik modal operasional' : 'BELUM balik modal operasional'}.`;
+
+    const prompt = `Data usaha Fú Cái (fried chicken rice bowl, UMKM di Bandung, 3 partner) bulan ${month}:
+
+LABA RUGI
+- Pendapatan kotor: ${r0(report.pendapatanKotor)}
+- Komisi platform delivery: ${r0(report.komisi)}
+- Pendapatan bersih: ${r0(report.pendapatanBersih)}
+- HPP: ${r0(report.hpp)}
+- Laba kotor: ${r0(report.labaKotor)}
+- Biaya tetap: ${r0(report.biayaTetap)} | Biaya variabel: ${r0(report.biayaVariabel)}
+- Laba bersih: ${r0(report.labaBersih)} (margin ${p1(report.marginPersen)})
+- PPh Final UMKM 0,5%: ${r0(report.pphFinal)}
+- Laba siap dibagi setelah cadangan kas: ${r0(report.labaDibagikan)}
+
+BREAK-EVEN
+- ${bepLine}
+- Target internal: ${report.targetPorsiPerHari} porsi/hari (${report.targetPorsiPerBulan} porsi/bulan)
+
+PROFITABILITAS PER MENU (urut margin kontribusi terbesar)
+${menuLines}
+
+PERFORMA PER CHANNEL
+${channelLines}
+
+WASTE AYAM
+- Waste ${report.waste.kg.toFixed(1)} kg dari ${report.waste.kgMasuk.toFixed(1)} kg masuk = ${p1(report.waste.persen)} (target maks ${p1(report.waste.target)}), setara ${r0(report.waste.rupiah)}
+
+PENGELUARAN PER KATEGORI
+${Object.entries(report.byKategori).map(([k, v]) => `  - ${k}: ${r0(v)}`).join('\n') || '  (belum ada)'}
+
+Kamu konsultan F&B UMKM Indonesia yang berpengalaman. Beri 4-6 saran yang KONKRET dan bisa dieksekusi minggu ini, dengan angka. Prioritaskan masalah terbesar dulu. Kalau ada menu atau channel yang margin per porsinya jauh lebih rendah dari yang lain, sebut eksplisit dan sarankan tindakannya (naikkan harga, ubah porsi, atau stop). Kalau BEP belum tercapai, hitung berapa tambahan porsi per hari yang dibutuhkan. Jangan memuji, langsung ke masalah.`;
     const reply = await askGroq(prompt);
     res.json({ reply });
   } catch (e) {

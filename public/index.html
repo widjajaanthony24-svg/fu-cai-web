@@ -60,7 +60,8 @@
   .pill.grabfood{background:#E8F5E9; color:#00695C;}
   .pill.shopeefood{background:#FFF3E0; color:#EF6C00;}
   .pill.masuk{background:#E8F5E9; color:#2E7D32;}
-  .pill.keluar{background:#FDECEA; color:#C0392B;}
+  .pill.keluar{background:#FFF3E0; color:#EF6C00;}
+  .pill.waste{background:#FDECEA; color:#C0392B;}
   .muted{color:var(--muted); font-size:12px;}
   .note{background:#FFFBEA; border-left:4px solid var(--gold); padding:10px 14px; font-size:13px; border-radius:0 6px 6px 0; margin-bottom:14px;}
   .bar-row{display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:12px;}
@@ -143,6 +144,14 @@
       <div class="grid grid-4" id="dashboard-metrics"></div>
     </div>
     <div class="card">
+      <h2>Break-Even Point Bulan Ini</h2>
+      <div id="dashboard-bep"></div>
+    </div>
+    <div class="card">
+      <h2>Margin per Channel</h2>
+      <div id="dashboard-channel"></div>
+    </div>
+    <div class="card">
       <h2>Stok Ayam</h2>
       <div id="dashboard-stock"></div>
     </div>
@@ -155,20 +164,27 @@
   <div id="tab-menu" class="tab">
     <div class="card">
       <h2>Tambah / Edit Menu</h2>
-      <form id="form-menu" class="grid grid-3">
+      <form id="form-menu" class="grid grid-4">
         <input type="hidden" id="menu-id">
         <div><label>Nama Menu</label><input id="menu-nama" required placeholder="mis. Honey Garlic Chicken"></div>
         <div><label>Bumbu Khas per Porsi (Rp)</label><input id="menu-bumbu" type="number" required></div>
-        <div><label>Harga Jual per Porsi (Rp)</label><input id="menu-harga" type="number" required></div>
+        <div><label>Harga Dine-in (Rp)</label><input id="menu-harga" type="number" required></div>
+        <div><label>Harga Delivery (Rp)</label><input id="menu-harga-delivery" type="number" placeholder="kosong = pakai markup"></div>
         <div style="grid-column:1/-1; display:flex; gap:8px;">
           <button type="submit" class="btn">Simpan Menu</button>
           <button type="button" class="btn secondary" id="menu-cancel">Batal Edit</button>
         </div>
       </form>
+      <p class="muted" id="menu-markup-hint" style="margin-bottom:0;"></p>
     </div>
     <div class="card">
-      <h2>Daftar Menu &amp; HPP Otomatis</h2>
-      <p class="muted">Base cost (ayam+nasi+sayur+minyak/gas+kemasan) diambil dari tab Pengaturan &rarr; berubah otomatis kalau harga bahan diubah.</p>
+      <h2>Margin Bersih per Channel</h2>
+      <div class="note">
+        Angka di bawah sudah <b>dikurangi komisi platform</b>, jadi inilah uang
+        yang benar-benar masuk ke kalian per porsi. Kalau kolom delivery jauh
+        lebih kecil dari dine-in, harga delivery perlu dinaikkan — bukan
+        jualannya diperbanyak.
+      </div>
       <div id="menu-list"></div>
     </div>
   </div>
@@ -190,6 +206,7 @@
         </div>
         <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah Penjualan</button></div>
       </form>
+      <div id="jual-preview"></div>
     </div>
     <div class="card">
       <div class="flex-between"><h2 style="border:none; margin:0;">Log Penjualan</h2>
@@ -217,9 +234,16 @@
           </select>
         </div>
         <div><label>Jumlah (Rp)</label><input id="keluar-jumlah" type="number" required></div>
+        <div><label>Sifat Biaya</label>
+          <select id="keluar-tetap">
+            <option value="0">Variabel (ikut naik kalau jualan naik)</option>
+            <option value="1">Tetap (tiap bulan sama)</option>
+          </select>
+        </div>
         <div><label>Catatan</label><input id="keluar-catatan" placeholder="opsional"></div>
         <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah Pengeluaran</button></div>
       </form>
+      <p class="muted">Pemisahan ini yang dipakai menghitung <b>BEP</b> di tab Laporan. Gaji, sewa, listrik, perizinan = tetap. Bahan baku, gas, marketing = variabel.</p>
     </div>
     <div class="card">
       <div class="flex-between"><h2 style="border:none; margin:0;">Log Pengeluaran</h2>
@@ -232,13 +256,15 @@
   <div id="tab-stok" class="tab">
     <div class="card">
       <h2>Catat Stok Ayam</h2>
-      <p class="muted">Konsumsi keluar dihitung otomatis dari penjualan. Di sini cukup catat pembelian (masuk) atau koreksi/waste (keluar manual).</p>
+      <p class="muted">Konsumsi normal dihitung otomatis dari penjualan. Di sini catat pembelian, <b>waste</b>, atau koreksi hitung.
+        Waste dipisah karena persentasenya dipantau sendiri di tab Laporan — target maksimal 3% dari ayam yang dibeli.</p>
       <form id="form-stok" class="grid grid-4">
         <div><label>Tanggal</label><input id="stok-tanggal" type="date" required></div>
         <div><label>Tipe</label>
           <select id="stok-tipe">
             <option value="masuk">Masuk (beli)</option>
-            <option value="keluar">Keluar manual (waste/koreksi)</option>
+            <option value="waste">Waste (busuk/gagal/kebuang)</option>
+            <option value="keluar">Koreksi stok (selisih hitung)</option>
           </select>
         </div>
         <div><label>Jumlah (kg)</label><input id="stok-jumlah" type="number" step="0.1" required></div>
@@ -283,6 +309,9 @@
   <div id="tab-pengaturan" class="tab">
     <div class="card">
       <h2>Asumsi Bahan Baku &amp; Biaya</h2>
+      <div class="note">Perubahan di sini berlaku untuk penjualan yang dicatat <b>setelah</b> disimpan.
+        Laporan bulan yang sudah lewat memakai angka yang dibekukan saat transaksinya dicatat, jadi
+        bagi hasil yang sudah dibagi tidak akan bergeser.</div>
       <form id="form-asumsi" class="grid grid-3"></form>
       <button class="btn" id="save-asumsi" style="margin-top:10px;">Simpan Pengaturan</button>
     </div>
@@ -346,14 +375,17 @@ function monthLabel(ym) {
 var ME = null;
 var SETTINGS = null;
 var MENUS = [];
+var LAST_REPORT = null;
 
-function baseCostPerPorsi() {
+// Kemasan berbeda per channel: dine-in pakai piring, delivery pakai box.
+function baseCostPerPorsi(channel) {
   if (!SETTINGS) return 0;
   const s = SETTINGS;
   const ayam = (num(s.berat_ayam_gram) / 1000) * num(s.harga_ayam_per_kg);
-  return ayam + num(s.nasi_per_porsi) + num(s.sayur_per_porsi) + num(s.minyak_gas_per_porsi) + num(s.kemasan_per_porsi);
+  const kemasan = channel === 'dinein' ? num(s.kemasan_dinein_per_porsi) : num(s.kemasan_per_porsi);
+  return ayam + num(s.nasi_per_porsi) + num(s.sayur_per_porsi) + num(s.minyak_gas_per_porsi) + kemasan;
 }
-function hppMenu(m) { return baseCostPerPorsi() + num(m.bumbu); }
+function hppMenu(m, channel) { return baseCostPerPorsi(channel) + num(m.bumbu); }
 function menuById(id) { return MENUS.find(m => m.id == id); }
 function commissionFor(channel) {
   if (!SETTINGS) return 0;
@@ -362,6 +394,22 @@ function commissionFor(channel) {
   if (channel === 'shopeefood') return num(SETTINGS.komisi_shopeefood);
   return 0;
 }
+// Harga delivery: pakai harga khusus menu kalau diisi, kalau tidak
+// pakai markup global terhadap harga dine-in.
+function hargaUntuk(m, channel) {
+  if (channel === 'dinein') return num(m.harga);
+  if (m.harga_delivery !== null && m.harga_delivery !== undefined && m.harga_delivery !== '') {
+    return num(m.harga_delivery);
+  }
+  return num(m.harga) * (1 + num(SETTINGS && SETTINGS.markup_delivery));
+}
+// Margin bersih per porsi setelah komisi platform — angka yang menentukan
+// channel mana yang sebenarnya menguntungkan.
+function marginPerPorsi(m, channel) {
+  const harga = hargaUntuk(m, channel);
+  return harga * (1 - commissionFor(channel)) - hppMenu(m, channel);
+}
+const CHANNELS = ['dinein', 'gofood', 'grabfood', 'shopeefood'];
 
 /* ============ AUTH FLOW ============ */
 document.getElementById('tab-login-btn').onclick = () => {
@@ -453,15 +501,50 @@ async function renderTab(id) {
 async function renderDashboard() {
   document.getElementById('today-label').textContent = new Date().toLocaleDateString('id-ID', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
   const d = await api('/dashboard');
+  const bepHari = d.bep && d.bep.porsiPerHari !== null ? Math.ceil(d.bep.porsiPerHari) : null;
   const metrics = [
     ['Pendapatan Hari Ini', rp(d.pendapatanHariIni)],
-    ['Porsi Terjual Hari Ini', d.porsiHariIni],
+    ['Porsi Hari Ini', d.porsiHariIni + (bepHari !== null ? ` <span class="muted" style="font-size:11px;">/ BEP ${bepHari}</span>` : '')],
     ['Pendapatan Bulan Ini', rp(d.pendapatanBulanIni)],
     ['Laba Bersih Bulan Ini', rp(d.labaBersihBulanIni)],
+    ['Margin Bersih', pct(d.marginPersen)],
+    ['Target Porsi/Hari', d.targetPorsiPerHari],
   ];
   document.getElementById('dashboard-metrics').innerHTML = metrics.map(([l, v]) =>
     `<div class="metric"><div class="label">${l}</div><div class="value ${String(v).length>10?'small':''}">${v}</div></div>`
   ).join('');
+
+  /* BEP di dashboard: angka yang paling sering ditanya tiap hari. */
+  const bepEl = document.getElementById('dashboard-bep');
+  if (d.bep && d.bep.porsiPerBulan !== null) {
+    const prog = Math.min(1, d.bep.progressPersen || 0);
+    const sisa = Math.max(0, Math.ceil(d.bep.porsiPerBulan - d.bep.porsiAktual));
+    bepEl.innerHTML = `
+      <div class="bar-row">
+        <span style="min-width:110px;">Progress BEP</span>
+        <div class="bar-track"><div class="bar-fill ${d.bep.tercapai?'green':''}" style="width:${(prog*100).toFixed(1)}%"></div></div>
+        <span style="min-width:130px; text-align:right;"><b>${d.bep.porsiAktual}</b> / ${Math.ceil(d.bep.porsiPerBulan)} porsi</span>
+      </div>
+      <p class="muted" style="margin:6px 0 0;">${d.bep.tercapai
+        ? `Sudah lewat BEP bulan ini. Tiap porsi tambahan menyumbang ${rp(d.bep.cmPerPorsi)} ke laba.`
+        : `Kurang <b>${sisa} porsi</b> lagi (± ${Math.ceil(sisa/Math.max(1,d.bep.hariBuka))} porsi/hari) untuk menutup biaya tetap ${rp(d.bep.biayaTetap)}.`}</p>`;
+  } else {
+    bepEl.innerHTML = `<p class="muted">BEP belum bisa dihitung — belum ada penjualan, atau margin per porsi masih nol. Cek tab Laporan.</p>`;
+  }
+
+  /* Channel mana yang sebenarnya menguntungkan. */
+  const chEl = document.getElementById('dashboard-channel');
+  const chs = Object.entries(d.perChannel || {}).sort((a,c)=>c[1].cm-a[1].cm);
+  chEl.innerHTML = chs.length ? `
+    <table class="responsive"><thead><tr><th>Channel</th><th>Porsi</th><th>Omzet</th><th>Margin/Porsi</th><th>Margin %</th></tr></thead>
+    <tbody>${chs.map(([c,v])=>`<tr>
+      <td data-label="Channel"><span class="pill ${c}">${channelLabel(c)}</span></td>
+      <td data-label="Porsi">${v.porsi}</td>
+      <td data-label="Omzet">${rp(v.omzet)}</td>
+      <td data-label="Margin/Porsi" style="font-weight:bold; color:${v.cmPerPorsi>0?'var(--green)':'var(--danger)'}">${rp(v.cmPerPorsi)}</td>
+      <td data-label="Margin %">${pct(v.marginPersen)}</td>
+    </tr>`).join('')}</tbody></table>`
+    : '<div class="empty">Belum ada penjualan bulan ini.</div>';
 
   const low = num(d.stokAyamSaatIni) <= num(d.stokAyamMinimum);
   document.getElementById('dashboard-stock').innerHTML = `
@@ -486,31 +569,47 @@ async function renderDashboard() {
 /* ============ MENU ============ */
 async function loadMenus() { MENUS = await api('/menus'); }
 function renderMenuList() {
+  const hint = document.getElementById('menu-markup-hint');
+  if (hint && SETTINGS) {
+    hint.innerHTML = `Harga delivery dikosongkan &rarr; otomatis <b>${pct(num(SETTINGS.markup_delivery))}</b> di atas harga dine-in `
+      + `(atur di Pengaturan). HPP dine-in pakai kemasan ${rp(SETTINGS.kemasan_dinein_per_porsi)}, delivery ${rp(SETTINGS.kemasan_per_porsi)}.`;
+  }
   const el = document.getElementById('menu-list');
   if (!MENUS.length) { el.innerHTML = '<div class="empty">Belum ada menu.</div>'; return; }
   el.innerHTML = `<table class="responsive"><thead><tr>
-    <th>Menu</th><th>Base Cost</th><th>Bumbu</th><th>HPP</th><th>Harga Jual</th><th>Margin</th><th>Margin %</th><th></th>
+    <th>Menu</th><th>HPP Dine-in</th><th>Harga Dine-in</th><th>Margin Dine-in</th>
+    <th>Harga Delivery</th><th>Margin GoFood</th><th>Margin GrabFood</th><th>Margin ShopeeFood</th><th></th>
   </tr></thead><tbody>
   ${MENUS.map(m => {
-    const base = baseCostPerPorsi();
-    const hpp = hppMenu(m);
-    const margin = num(m.harga) - hpp;
-    const marginPct = num(m.harga) ? margin / num(m.harga) : 0;
+    const hppDinein = hppMenu(m, 'dinein');
+    const mDinein = marginPerPorsi(m, 'dinein');
+    const hargaDel = hargaUntuk(m, 'gofood');
+    const cell = (channel) => {
+      const val = marginPerPorsi(m, channel);
+      // Bandingkan ke dine-in: di bawah 70% berarti channel itu menggerus margin.
+      const ratio = mDinein > 0 ? val / mDinein : 1;
+      const color = val <= 0 ? 'var(--danger)' : (ratio < 0.7 ? '#EF6C00' : 'var(--green)');
+      return `<td data-label="Margin ${channelLabel(channel)}" style="color:${color}; font-weight:bold;">${rp(val)}</td>`;
+    };
     return `<tr>
       <td data-label="Menu">${m.nama}</td>
-      <td data-label="Base Cost">${rp(base)}</td>
-      <td data-label="Bumbu">${rp(m.bumbu)}</td>
-      <td data-label="HPP"><b>${rp(hpp)}</b></td>
-      <td data-label="Harga Jual">${rp(m.harga)}</td>
-      <td data-label="Margin">${rp(margin)}</td>
-      <td data-label="Margin %">${pct(marginPct)}</td>
+      <td data-label="HPP Dine-in">${rp(hppDinein)}</td>
+      <td data-label="Harga Dine-in">${rp(m.harga)}</td>
+      <td data-label="Margin Dine-in" style="font-weight:bold; color:${mDinein>0?'var(--green)':'var(--danger)'}">${rp(mDinein)}</td>
+      <td data-label="Harga Delivery">${rp(hargaDel)}${(m.harga_delivery===null||m.harga_delivery===undefined)?' <span class="muted">(auto)</span>':''}</td>
+      ${cell('gofood')}${cell('grabfood')}${cell('shopeefood')}
       <td data-label="">
         <button class="btn small secondary" onclick="editMenu(${m.id})">Edit</button>
         <button class="btn small danger" onclick="deleteMenu(${m.id})">Hapus</button>
       </td>
     </tr>`;
   }).join('')}
-  </tbody></table>`;
+  </tbody></table>
+  <p class="muted" style="margin-top:8px;">
+    <span style="color:var(--green)">■</span> sehat &nbsp;
+    <span style="color:#EF6C00">■</span> di bawah 70% margin dine-in &nbsp;
+    <span style="color:var(--danger)">■</span> rugi per porsi
+  </p>`;
 }
 window.editMenu = function(id) {
   const m = menuById(id);
@@ -519,6 +618,8 @@ window.editMenu = function(id) {
   document.getElementById('menu-nama').value = m.nama;
   document.getElementById('menu-bumbu').value = num(m.bumbu);
   document.getElementById('menu-harga').value = num(m.harga);
+  document.getElementById('menu-harga-delivery').value =
+    (m.harga_delivery === null || m.harga_delivery === undefined) ? '' : num(m.harga_delivery);
   showTab('menu');
 };
 window.deleteMenu = async function(id) {
@@ -533,10 +634,12 @@ document.getElementById('menu-cancel').onclick = () => {
 document.getElementById('form-menu').addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = document.getElementById('menu-id').value;
+  const hdRaw = document.getElementById('menu-harga-delivery').value.trim();
   const body = {
     nama: document.getElementById('menu-nama').value.trim(),
     bumbu: parseFloat(document.getElementById('menu-bumbu').value) || 0,
     harga: parseFloat(document.getElementById('menu-harga').value) || 0,
+    harga_delivery: hdRaw === '' ? null : (parseFloat(hdRaw) || 0),
   };
   if (id) await api('/menus/' + id, { method: 'PUT', body });
   else await api('/menus', { method: 'POST', body });
@@ -548,21 +651,62 @@ document.getElementById('form-menu').addEventListener('submit', async (e) => {
 /* ============ PENJUALAN ============ */
 function renderJualForm() {
   const sel = document.getElementById('jual-menu');
+  const keep = sel.value;
   sel.innerHTML = MENUS.map(m => `<option value="${m.id}">${m.nama}</option>`).join('');
+  if (keep) sel.value = keep;
   if (!document.getElementById('jual-tanggal').value) document.getElementById('jual-tanggal').value = todayISO();
+  renderJualPreview();
 }
+// Menampilkan margin sebelum transaksi disimpan, supaya perbedaan
+// dine-in vs delivery kelihatan saat mencatat, bukan baru di akhir bulan.
+function renderJualPreview() {
+  const el = document.getElementById('jual-preview');
+  if (!el) return;
+  const m = menuById(document.getElementById('jual-menu').value);
+  const channel = document.getElementById('jual-channel').value;
+  const qty = parseInt(document.getElementById('jual-qty').value) || 0;
+  if (!m || !qty) { el.innerHTML = ''; return; }
+  const harga = hargaUntuk(m, channel);
+  const komisi = harga * commissionFor(channel);
+  const hpp = hppMenu(m, channel);
+  const margin = marginPerPorsi(m, channel);
+  const mDinein = marginPerPorsi(m, 'dinein');
+  const warn = channel !== 'dinein' && mDinein > 0 && margin / mDinein < 0.7;
+  el.innerHTML = `
+    <div class="grid grid-4" style="margin-top:12px;">
+      <div class="metric"><div class="label">Harga ${channelLabel(channel)}</div><div class="value small">${rp(harga)}</div></div>
+      <div class="metric"><div class="label">Komisi ${pct(commissionFor(channel))}</div><div class="value small">${rp(-komisi)}</div></div>
+      <div class="metric"><div class="label">HPP per Porsi</div><div class="value small">${rp(-hpp)}</div></div>
+      <div class="metric ${margin<=0?'warn':''}"><div class="label">Margin × ${qty} porsi</div>
+        <div class="value small" style="color:${margin>0?'var(--green)':'var(--danger)'}">${rp(margin*qty)}</div></div>
+    </div>
+    ${warn ? `<div class="note" style="margin-top:10px;">Margin ${channelLabel(channel)} hanya ${pct(margin/mDinein)} dari dine-in
+      (${rp(margin)} vs ${rp(mDinein)} per porsi). Pertimbangkan naikkan harga delivery menu ini.</div>` : ''}
+    ${margin<=0 ? `<div class="note" style="margin-top:10px; border-left-color:var(--danger);"><b>Rugi ${rp(-margin)} per porsi</b> di channel ini. Setiap penjualan menambah kerugian.</div>` : ''}`;
+}
+['jual-menu','jual-channel','jual-qty'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('input', renderJualPreview);
+});
 async function renderJualList() {
   const filter = document.getElementById('jual-filter-bulan').value;
   const list = await api('/sales' + (filter ? '?month=' + filter : ''));
   const el = document.getElementById('jual-list');
   if (!list.length) { el.innerHTML = '<div class="empty">Belum ada penjualan.</div>'; return; }
-  let totalRev = 0, totalKomisi = 0, totalHpp = 0;
+  let totalRev = 0, totalKomisi = 0, totalHpp = 0, totalMargin = 0;
   const rows = list.map(t => {
-    const harga = num(t.menu_harga), bumbu = num(t.menu_bumbu), qty = num(t.qty);
+    const qty = num(t.qty);
+    // Pakai angka yang dibekukan saat transaksi dicatat. Fallback ke asumsi
+    // berjalan hanya untuk baris lama sebelum kolom snapshot ada.
+    const harga = t.harga_snapshot != null ? num(t.harga_snapshot) : num(t.menu_harga);
+    const hppPorsi = t.hpp_snapshot != null ? num(t.hpp_snapshot)
+      : baseCostPerPorsi(t.channel) + num(t.menu_bumbu);
+    const kPersen = t.komisi_persen_snapshot != null ? num(t.komisi_persen_snapshot) : commissionFor(t.channel);
     const subtotal = harga * qty;
-    const komisi = subtotal * commissionFor(t.channel);
-    const hpp = (baseCostPerPorsi() + bumbu) * qty;
-    totalRev += subtotal; totalKomisi += komisi; totalHpp += hpp;
+    const komisi = subtotal * kPersen;
+    const hpp = hppPorsi * qty;
+    const margin = subtotal - komisi - hpp;
+    totalRev += subtotal; totalKomisi += komisi; totalHpp += hpp; totalMargin += margin;
     return `<tr>
       <td data-label="Tanggal">${t.tanggal.slice(0,10)}</td>
       <td data-label="Menu">${t.menu_nama || '(menu dihapus)'}</td>
@@ -570,17 +714,19 @@ async function renderJualList() {
       <td data-label="Channel"><span class="pill ${t.channel}">${channelLabel(t.channel)}</span></td>
       <td data-label="Subtotal">${rp(subtotal)}</td>
       <td data-label="Komisi">${rp(komisi)}</td>
+      <td data-label="Margin" style="font-weight:bold; color:${margin>0?'var(--green)':'var(--danger)'}">${rp(margin)}</td>
       <td data-label="Oleh">${t.created_by_name || '-'}</td>
       <td data-label=""><button class="btn small danger" onclick="deleteJual(${t.id})">Hapus</button></td>
     </tr>`;
   }).join('');
   el.innerHTML = `
-    <div class="grid grid-3" style="margin-bottom:10px;">
-      <div class="metric"><div class="label">Total Pendapatan Kotor</div><div class="value small">${rp(totalRev)}</div></div>
-      <div class="metric"><div class="label">Total Komisi Platform</div><div class="value small">${rp(totalKomisi)}</div></div>
+    <div class="grid grid-4" style="margin-bottom:10px;">
+      <div class="metric"><div class="label">Pendapatan Kotor</div><div class="value small">${rp(totalRev)}</div></div>
+      <div class="metric"><div class="label">Komisi Platform</div><div class="value small">${rp(totalKomisi)}</div></div>
       <div class="metric"><div class="label">Total HPP</div><div class="value small">${rp(totalHpp)}</div></div>
+      <div class="metric"><div class="label">Margin Kontribusi</div><div class="value small" style="color:${totalMargin>0?'var(--green)':'var(--danger)'}">${rp(totalMargin)}</div></div>
     </div>
-    <table class="responsive"><thead><tr><th>Tanggal</th><th>Menu</th><th>Qty</th><th>Channel</th><th>Subtotal</th><th>Komisi</th><th>Oleh</th><th></th></tr></thead>
+    <table class="responsive"><thead><tr><th>Tanggal</th><th>Menu</th><th>Qty</th><th>Channel</th><th>Subtotal</th><th>Komisi</th><th>Margin</th><th>Oleh</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 window.deleteJual = async function(id) {
@@ -608,11 +754,18 @@ async function renderKeluarList() {
   const el = document.getElementById('keluar-list');
   if (!list.length) { el.innerHTML = '<div class="empty">Belum ada pengeluaran.</div>'; return; }
   const total = list.reduce((s,p)=>s+num(p.jumlah),0);
+  const tetap = list.filter(p=>p.is_tetap).reduce((s,p)=>s+num(p.jumlah),0);
   el.innerHTML = `
-    <div class="metric" style="max-width:260px; margin-bottom:10px;"><div class="label">Total Pengeluaran</div><div class="value small">${rp(total)}</div></div>
-    <table class="responsive"><thead><tr><th>Tanggal</th><th>Kategori</th><th>Jumlah</th><th>Catatan</th><th>Oleh</th><th></th></tr></thead>
+    <div class="grid grid-3" style="margin-bottom:10px;">
+      <div class="metric"><div class="label">Total Pengeluaran</div><div class="value small">${rp(total)}</div></div>
+      <div class="metric"><div class="label">Biaya Tetap</div><div class="value small">${rp(tetap)}</div></div>
+      <div class="metric"><div class="label">Biaya Variabel</div><div class="value small">${rp(total-tetap)}</div></div>
+    </div>
+    <table class="responsive"><thead><tr><th>Tanggal</th><th>Kategori</th><th>Sifat</th><th>Jumlah</th><th>Catatan</th><th>Oleh</th><th></th></tr></thead>
     <tbody>${list.map(p => `<tr>
-      <td data-label="Tanggal">${p.tanggal.slice(0,10)}</td><td data-label="Kategori">${p.kategori}</td><td data-label="Jumlah">${rp(p.jumlah)}</td>
+      <td data-label="Tanggal">${p.tanggal.slice(0,10)}</td><td data-label="Kategori">${p.kategori}</td>
+      <td data-label="Sifat"><span class="pill ${p.is_tetap?'keluar':'dinein'}">${p.is_tetap?'Tetap':'Variabel'}</span></td>
+      <td data-label="Jumlah">${rp(p.jumlah)}</td>
       <td data-label="Catatan">${p.catatan||''}</td><td data-label="Oleh">${p.created_by_name||'-'}</td>
       <td data-label=""><button class="btn small danger" onclick="deleteKeluar(${p.id})">Hapus</button></td>
     </tr>`).join('')}</tbody></table>`;
@@ -628,12 +781,18 @@ document.getElementById('form-keluar').addEventListener('submit', async (e) => {
     kategori: document.getElementById('keluar-kategori').value,
     jumlah: parseFloat(document.getElementById('keluar-jumlah').value) || 0,
     catatan: document.getElementById('keluar-catatan').value,
+    is_tetap: document.getElementById('keluar-tetap').value === '1',
   }});
   e.target.reset();
   document.getElementById('keluar-tanggal').value = todayISO();
   await renderKeluarList();
 });
 document.getElementById('keluar-filter-bulan').addEventListener('input', renderKeluarList);
+// Kategori yang lazimnya biaya tetap — tinggal diubah manual kalau beda.
+const KATEGORI_TETAP = ['Gaji', 'Sewa', 'Perizinan', 'Listrik & Air'];
+document.getElementById('keluar-kategori').addEventListener('input', (e) => {
+  document.getElementById('keluar-tetap').value = KATEGORI_TETAP.includes(e.target.value) ? '1' : '0';
+});
 
 /* ============ STOK AYAM ============ */
 async function renderStokList() {
@@ -674,9 +833,92 @@ async function renderLaporan() {
   if (!bulanEl.value) bulanEl.value = todayISO().slice(0, 7);
   const ym = bulanEl.value;
   const report = await api('/report?month=' + ym);
+  LAST_REPORT = report;
   const row = (label, val, bold) => `<tr ${bold?'style="font-weight:bold;background:#F9F1E7;"':''}><td>${label}</td><td style="text-align:right;">${rp(val)}</td></tr>`;
+  const b = report.bep;
+
+  /* ---- BEP: pertanyaan pertama usaha baru, "berapa porsi biar aman?" ---- */
+  let bepHtml;
+  if (b.porsiPerBulan === null) {
+    bepHtml = `<div class="note" style="border-left-color:var(--danger);">
+      BEP belum bisa dihitung karena margin kontribusi per porsi masih nol atau negatif.
+      Artinya setiap porsi yang terjual belum menutup biaya bahannya sendiri — perbaiki
+      harga atau HPP dulu sebelum memikirkan volume.</div>`;
+  } else {
+    const prog = Math.min(1, b.progressPersen || 0);
+    const sisaPorsi = Math.max(0, Math.ceil(b.porsiPerBulan - b.porsiAktual));
+    const hariSisa = Math.max(1, b.hariBuka);
+    bepHtml = `
+      <div class="grid grid-4" style="margin-bottom:12px;">
+        <div class="metric"><div class="label">Biaya Tetap Bulan Ini</div><div class="value small">${rp(b.biayaTetap)}</div></div>
+        <div class="metric"><div class="label">Margin per Porsi</div><div class="value small">${rp(b.cmPerPorsi)}</div></div>
+        <div class="metric"><div class="label">BEP per Bulan</div><div class="value small">${Math.ceil(b.porsiPerBulan)} porsi</div></div>
+        <div class="metric ${b.tercapai?'':'warn'}"><div class="label">BEP per Hari</div><div class="value small">${Math.ceil(b.porsiPerHari)} porsi/hari</div></div>
+      </div>
+      <div class="bar-row">
+        <span style="min-width:110px;">Progress BEP</span>
+        <div class="bar-track"><div class="bar-fill ${b.tercapai?'green':''}" style="width:${(prog*100).toFixed(1)}%"></div></div>
+        <span style="min-width:120px; text-align:right;"><b>${b.porsiAktual}</b> / ${Math.ceil(b.porsiPerBulan)} porsi</span>
+      </div>
+      ${b.tercapai
+        ? `<div class="note" style="border-left-color:var(--green);"><b>Sudah lewat BEP.</b>
+             Setiap porsi tambahan sekarang menyumbang ${rp(b.cmPerPorsi)} langsung ke laba.</div>`
+        : `<div class="note"><b>Belum BEP.</b> Kurang <b>${sisaPorsi} porsi</b> lagi bulan ini
+             (sekitar <b>${Math.ceil(sisaPorsi/hariSisa)} porsi/hari</b> kalau dibagi rata ${hariSisa} hari buka).
+             Target internal kalian ${report.targetPorsiPerHari} porsi/hari.</div>`}
+      <p class="muted">Omzet bersih yang setara BEP: <b>${rp(b.omzetPerBulan)}</b>/bulan.</p>`;
+  }
+
+  /* ---- Profitabilitas per menu: yang laku ≠ yang untung ---- */
+  const menuEntries = Object.entries(report.perMenu).sort((a,c)=>c[1].cm-a[1].cm);
+  const menuHtml = menuEntries.length ? `
+    <table class="responsive"><thead><tr><th>Menu</th><th>Porsi</th><th>Omzet</th><th>Margin Kontribusi</th><th>Margin/Porsi</th></tr></thead>
+    <tbody>${menuEntries.map(([nama,m],i)=>`<tr>
+      <td data-label="Menu">${i===0?'🏆 ':''}${nama}</td>
+      <td data-label="Porsi">${m.porsi}</td>
+      <td data-label="Omzet">${rp(m.omzet)}</td>
+      <td data-label="Margin Kontribusi" style="font-weight:bold; color:${m.cm>0?'var(--green)':'var(--danger)'}">${rp(m.cm)}</td>
+      <td data-label="Margin/Porsi">${rp(m.cmPerPorsi)}</td>
+    </tr>`).join('')}</tbody></table>
+    <p class="muted">Diurutkan dari penyumbang laba terbesar — bukan dari yang paling banyak terjual.
+      Menu yang laku tapi margin/porsinya kecil justru bikin sibuk tanpa untung.</p>`
+    : '<div class="empty">Belum ada penjualan bulan ini.</div>';
+
+  /* ---- Per channel: di sini komisi platform kelihatan menggerus ---- */
+  const chEntries = Object.entries(report.perChannel).sort((a,c)=>c[1].omzet-a[1].omzet);
+  const chHtml = chEntries.length ? `
+    <table class="responsive"><thead><tr><th>Channel</th><th>Porsi</th><th>Omzet</th><th>Komisi</th><th>Margin</th><th>Margin/Porsi</th><th>Margin %</th></tr></thead>
+    <tbody>${chEntries.map(([c,v])=>`<tr>
+      <td data-label="Channel"><span class="pill ${c}">${channelLabel(c)}</span></td>
+      <td data-label="Porsi">${v.porsi}</td>
+      <td data-label="Omzet">${rp(v.omzet)}</td>
+      <td data-label="Komisi">${rp(-v.komisi)}</td>
+      <td data-label="Margin" style="font-weight:bold; color:${v.cm>0?'var(--green)':'var(--danger)'}">${rp(v.cm)}</td>
+      <td data-label="Margin/Porsi">${rp(v.cmPerPorsi)}</td>
+      <td data-label="Margin %">${pct(v.marginPersen)}</td>
+    </tr>`).join('')}</tbody></table>`
+    : '<div class="empty">Belum ada penjualan bulan ini.</div>';
+
+  /* ---- Waste ---- */
+  const w = report.waste;
+  const wasteBuruk = w.persen > w.target;
+  const wasteHtml = `
+    <div class="grid grid-4">
+      <div class="metric"><div class="label">Ayam Masuk</div><div class="value small">${w.kgMasuk.toFixed(1)} kg</div></div>
+      <div class="metric ${wasteBuruk?'warn':''}"><div class="label">Waste</div><div class="value small">${w.kg.toFixed(1)} kg</div></div>
+      <div class="metric ${wasteBuruk?'warn':''}"><div class="label">Waste %</div><div class="value small">${pct(w.persen)} <span class="muted" style="font-size:11px;">/ maks ${pct(w.target)}</span></div></div>
+      <div class="metric ${wasteBuruk?'warn':''}"><div class="label">Nilai Waste</div><div class="value small">${rp(w.rupiah)}</div></div>
+    </div>
+    ${w.kgMasuk === 0 ? '<p class="muted">Belum ada pembelian ayam tercatat bulan ini.</p>' :
+      wasteBuruk
+        ? `<div class="note" style="border-left-color:var(--danger); margin-top:10px;">Waste ${pct(w.persen)} di atas batas ${pct(w.target)} — setara ${rp(w.rupiah)} terbuang.
+             Biasanya penyebabnya belanja terlalu banyak sekaligus atau rotasi stok tidak FIFO.</div>`
+        : `<div class="note" style="border-left-color:var(--green); margin-top:10px;">Waste masih di bawah batas ${pct(w.target)}. Bagus, pertahankan.</div>`}`;
+
   document.getElementById('laporan-body').innerHTML = `
     <p class="muted">Periode: <b>${monthLabel(ym)}</b> — ${report.jumlahTransaksi} transaksi penjualan, ${report.jumlahPengeluaran} catatan pengeluaran</p>
+    <div class="note">Angka penjualan dibekukan saat dicatat, jadi laporan bulan yang sudah lewat
+      <b>tidak berubah</b> walaupun harga bahan di Pengaturan diperbarui.</div>
     <table>
       <tbody>
         ${row('Pendapatan Kotor', report.pendapatanKotor)}
@@ -684,11 +926,31 @@ async function renderLaporan() {
         ${row('Pendapatan Bersih', report.pendapatanBersih, true)}
         ${row('(-) HPP (Harga Pokok Penjualan)', -report.hpp)}
         ${row('LABA KOTOR', report.labaKotor, true)}
-        ${row('(-) Total Pengeluaran Operasional', -report.totalPengeluaran)}
-        ${row('LABA BERSIH', report.labaBersih, true)}
+        ${row('(-) Biaya Tetap', -report.biayaTetap)}
+        ${row('(-) Biaya Variabel', -report.biayaVariabel)}
+        ${row('LABA BERSIH OPERASIONAL', report.labaBersih, true)}
+        ${row('(-) PPh Final UMKM (0,5% omzet)', -report.pphFinal)}
+        ${row('LABA SETELAH PAJAK', report.labaSetelahPajak, true)}
+        ${row('(-) Cadangan Kas Ditahan', -report.cadanganKas)}
+        ${row('LABA SIAP DIBAGI', report.labaDibagikan, true)}
       </tbody>
     </table>
-    <h3 style="margin-top:20px; font-size:14px; color:var(--red);">Rincian Pengeluaran per Kategori</h3>
+    <p class="muted">Margin bersih: <b>${pct(report.marginPersen)}</b> dari omzet.
+      PPh Final UMKM dihitung dari omzet bruto, jadi tetap terutang walaupun bulan ini rugi.</p>
+
+    <h3 style="margin-top:24px; font-size:14px; color:var(--red);">Break-Even Point (BEP)</h3>
+    ${bepHtml}
+
+    <h3 style="margin-top:24px; font-size:14px; color:var(--red);">Profitabilitas per Menu</h3>
+    ${menuHtml}
+
+    <h3 style="margin-top:24px; font-size:14px; color:var(--red);">Performa per Channel</h3>
+    ${chHtml}
+
+    <h3 style="margin-top:24px; font-size:14px; color:var(--red);">Waste Ayam</h3>
+    ${wasteHtml}
+
+    <h3 style="margin-top:24px; font-size:14px; color:var(--red);">Rincian Pengeluaran per Kategori</h3>
     ${Object.keys(report.byKategori).length ? `<table><tbody>${Object.entries(report.byKategori).map(([k,v])=>row(k,v)).join('')}</tbody></table>` : '<div class="empty">Belum ada pengeluaran bulan ini.</div>'}
   `;
 }
@@ -703,18 +965,31 @@ async function renderModal() {
   const totalModal = list.reduce((s,m)=>s+num(m.nilai),0);
   const totalPersen = list.reduce((s,m)=>s+num(m.persen),0);
   if (!list.length) { el.innerHTML = '<div class="empty">Belum ada data modal. Tambah di form atas.</div>'; return; }
+  const dibagi = report.labaDibagikan;
+  // Modal balik: berapa persen modal awal sudah tertutup laba yang dibagikan.
+  const pengembalian = totalModal > 0 ? Math.max(0, dibagi) / totalModal : 0;
   el.innerHTML = `
-    <div class="grid grid-2" style="margin-bottom:10px;">
+    <div class="note">Yang dibagi adalah <b>laba siap dibagi</b> — sesudah PPh Final UMKM dan
+      sesudah menyisihkan cadangan kas ${pct(num(SETTINGS.cadangan_kas_persen))}. Membagi 100% laba
+      adalah cara paling umum usaha F&amp;B kehabisan kas di bulan ketika harga bahan naik.</div>
+    <div class="grid grid-4" style="margin-bottom:10px;">
       <div class="metric"><div class="label">Total Modal Tercatat</div><div class="value small">${rp(totalModal)}</div></div>
-      <div class="metric"><div class="label">Laba Bersih ${monthLabel(ym)} (acuan bagi hasil)</div><div class="value small">${rp(report.labaBersih)}</div></div>
+      <div class="metric"><div class="label">Laba Bersih ${monthLabel(ym)}</div><div class="value small">${rp(report.labaBersih)}</div></div>
+      <div class="metric"><div class="label">Cadangan Kas Ditahan</div><div class="value small">${rp(report.cadanganKas)}</div></div>
+      <div class="metric"><div class="label">Laba Siap Dibagi</div><div class="value small" style="color:${dibagi>0?'var(--green)':'var(--danger)'}">${rp(dibagi)}</div></div>
     </div>
     <table class="responsive"><thead><tr><th>Partner</th><th>Kontribusi</th><th>Nilai</th><th>%</th><th>Bagi Hasil Bulan Ini</th><th></th></tr></thead>
     <tbody>${list.map(m => `<tr>
       <td data-label="Partner">${m.nama}</td><td data-label="Kontribusi">${m.bentuk||''}</td><td data-label="Nilai">${rp(m.nilai)}</td><td data-label="%">${num(m.persen)}%</td>
-      <td data-label="Bagi Hasil">${rp(report.labaBersih * num(m.persen) / 100)}</td>
+      <td data-label="Bagi Hasil" style="font-weight:bold;">${rp(dibagi * num(m.persen) / 100)}</td>
       <td data-label=""><button class="btn small danger" onclick="deleteModal(${m.id})">Hapus</button></td>
     </tr>`).join('')}</tbody></table>
     <p class="muted" style="margin-top:8px;">Total persen kepemilikan saat ini: <b>${totalPersen.toFixed(1)}%</b> ${Math.abs(totalPersen-100)>0.5 ? '<span style="color:var(--danger)">(harus 100%)</span>' : '✓'}</p>
+    ${dibagi < 0 ? `<div class="note" style="border-left-color:var(--danger);">Bulan ini <b>rugi ${rp(-dibagi)}</b>.
+      Tidak ada yang bisa dibagi — kerugian ini sebaiknya ditutup dari cadangan kas, bukan dari setoran modal baru,
+      supaya persentase kepemilikan tidak berubah-ubah.</div>` : ''}
+    ${totalModal > 0 && dibagi > 0 ? `<p class="muted">Kalau laba sebesar ini berulang setiap bulan, modal
+      ${rp(totalModal)} balik dalam <b>${Math.ceil(1/pengembalian)} bulan</b>.</p>` : ''}
   `;
 }
 window.deleteModal = async function(id) {
@@ -734,24 +1009,44 @@ document.getElementById('form-modal').addEventListener('submit', async (e) => {
 });
 
 /* ============ PENGATURAN ============ */
-const ASUMSI_FIELDS = [
-  ['harga_ayam_per_kg', 'Harga Ayam per Kg (Rp)'],
-  ['berat_ayam_gram', 'Berat Ayam per Porsi (gram)'],
-  ['nasi_per_porsi', 'Nasi per Porsi (Rp)'],
-  ['sayur_per_porsi', 'Sayur Pelengkap per Porsi (Rp)'],
-  ['minyak_gas_per_porsi', 'Minyak & Gas per Porsi (Rp)'],
-  ['kemasan_per_porsi', 'Kemasan per Porsi (Rp)'],
-  ['hari_buka_per_bulan', 'Hari Buka per Bulan'],
-  ['target_porsi_per_hari', 'Target Porsi per Hari'],
-  ['komisi_gofood', 'Komisi GoFood (0-1, mis. 0.2 = 20%)'],
-  ['komisi_grabfood', 'Komisi GrabFood (0-1)'],
-  ['komisi_shopeefood', 'Komisi ShopeeFood (0-1)'],
-  ['stok_ayam_minimum_kg', 'Batas Minimum Stok Ayam (kg)'],
+const ASUMSI_GROUPS = [
+  ['Bahan Baku per Porsi', [
+    ['harga_ayam_per_kg', 'Harga Ayam per Kg (Rp)'],
+    ['berat_ayam_gram', 'Berat Ayam per Porsi (gram)'],
+    ['nasi_per_porsi', 'Nasi per Porsi (Rp)'],
+    ['sayur_per_porsi', 'Sayur Pelengkap per Porsi (Rp)'],
+    ['minyak_gas_per_porsi', 'Minyak & Gas per Porsi (Rp)'],
+  ]],
+  ['Kemasan — dipisah per channel', [
+    ['kemasan_dinein_per_porsi', 'Kemasan Dine-in (Rp) — piring/cuci, biasanya kecil'],
+    ['kemasan_per_porsi', 'Kemasan Delivery (Rp) — box sekali pakai'],
+  ]],
+  ['Harga & Komisi Platform', [
+    ['markup_delivery', 'Markup Harga Delivery (0.25 = 25% di atas dine-in)'],
+    ['komisi_gofood', 'Komisi GoFood (0-1, mis. 0.2 = 20%)'],
+    ['komisi_grabfood', 'Komisi GrabFood (0-1)'],
+    ['komisi_shopeefood', 'Komisi ShopeeFood (0-1)'],
+  ]],
+  ['Target Operasional', [
+    ['hari_buka_per_bulan', 'Hari Buka per Bulan'],
+    ['target_porsi_per_hari', 'Target Porsi per Hari'],
+    ['stok_ayam_minimum_kg', 'Batas Minimum Stok Ayam (kg)'],
+    ['target_waste_persen', 'Batas Waste (0.03 = 3%)'],
+  ]],
+  ['Pajak & Kas', [
+    ['pph_final_persen', 'PPh Final UMKM (0.005 = 0,5% omzet)'],
+    ['cadangan_kas_persen', 'Cadangan Kas Ditahan (0.2 = 20% laba)'],
+  ]],
 ];
 function renderAsumsiForm() {
   const form = document.getElementById('form-asumsi');
-  form.innerHTML = ASUMSI_FIELDS.map(([key, label]) => `
-    <div><label>${label}</label><input type="number" step="any" data-key="${key}" value="${num(SETTINGS[key])}"></div>
+  form.innerHTML = ASUMSI_GROUPS.map(([judul, fields]) => `
+    <div style="grid-column:1/-1; margin-top:6px;">
+      <div style="font-size:12px; font-weight:bold; color:var(--red); border-bottom:1px solid var(--grey); padding-bottom:4px;">${judul}</div>
+    </div>
+    ${fields.map(([key, label]) => `
+      <div><label>${label}</label><input type="number" step="any" data-key="${key}" value="${num(SETTINGS[key])}"></div>
+    `).join('')}
   `).join('');
 }
 document.getElementById('save-asumsi').onclick = async () => {
@@ -759,7 +1054,7 @@ document.getElementById('save-asumsi').onclick = async () => {
   document.querySelectorAll('#form-asumsi input').forEach(inp => { body[inp.dataset.key] = parseFloat(inp.value) || 0; });
   SETTINGS = await api('/settings', { method: 'PUT', body });
   renderMenuList();
-  alert('Pengaturan disimpan.');
+  alert('Pengaturan disimpan. Berlaku untuk penjualan BERIKUTNYA — laporan bulan yang sudah lewat tidak berubah.');
 };
 
 /* ============ AI INSIGHT ============ */
