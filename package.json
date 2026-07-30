@@ -1,0 +1,21 @@
+{
+  "name": "fu-cai-laporan-keuangan",
+  "version": "1.0.0",
+  "description": "Laporan keuangan bersama untuk Fu Cai (Fried Chicken Rice Bowl) - Express + Postgres + Groq AI insight",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "connect-pg-simple": "^10.0.0",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "pg": "^8.22.0"
+  }
+}

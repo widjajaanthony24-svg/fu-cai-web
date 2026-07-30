@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Fú Cái — Laporan Keuangan</title>
+<style>
+  :root{
+    --red:#B71C1C; --red-dark:#8f1616; --gold:#C9A227; --grey:#F2F2F2;
+    --dark:#333333; --muted:#808080; --green:#1E7A34; --danger:#C0392B; --bg:#FAFAFA;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0; padding:0;}
+  body{font-family: Arial, "Segoe UI", sans-serif; background:var(--bg); color:var(--dark); -webkit-tap-highlight-color: transparent;}
+  header{background:linear-gradient(135deg,var(--red),var(--red-dark)); color:#fff; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;}
+  header .brand h1{margin:0; font-size:19px;}
+  header .brand p{margin:2px 0 0; font-size:12px; opacity:.9;}
+  header .user-box{display:flex; align-items:center; gap:10px; font-size:13px;}
+  header .user-box button{background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.4); padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px;}
+  nav{display:flex; overflow-x:auto; background:#fff; border-bottom:2px solid var(--grey); position:sticky; top:0; z-index:10; -webkit-overflow-scrolling:touch; scrollbar-width:none;}
+  nav::-webkit-scrollbar{display:none;}
+  nav button{flex:0 0 auto; background:none; border:none; padding:13px 14px; font-size:13px; cursor:pointer; color:var(--dark); border-bottom:3px solid transparent; white-space:nowrap; min-height:44px;}
+  nav button.active{border-bottom:3px solid var(--red); color:var(--red); font-weight:bold;}
+  nav button:hover{background:var(--grey);}
+  main{padding:16px; max-width:1100px; margin:0 auto; padding-bottom:60px;}
+  .tab{display:none;}
+  .tab.active{display:block; animation:fade .2s ease-in;}
+  @keyframes fade{from{opacity:0;} to{opacity:1;}}
+  .card{background:#fff; border:1px solid #e5e5e5; border-radius:10px; padding:16px 18px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.04);}
+  .card h2{margin-top:0; font-size:16px; color:var(--red); border-bottom:1px solid var(--grey); padding-bottom:8px;}
+  .grid{display:grid; gap:12px;}
+  .grid-2{grid-template-columns:1fr 1fr;}
+  .grid-3{grid-template-columns:1fr 1fr 1fr;}
+  .grid-4{grid-template-columns:repeat(4,1fr);}
+  @media(max-width:700px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr 1fr;}}
+  @media(max-width:460px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr;}}
+  label{font-size:12px; color:var(--muted); display:block; margin-bottom:3px;}
+  input,select,textarea{width:100%; padding:10px; border:1px solid #ccc; border-radius:6px; font-size:15px; font-family:inherit;}
+  input:focus,select:focus,textarea:focus{outline:none; border-color:var(--red);}
+  button.btn{background:var(--red); color:#fff; border:none; padding:11px 18px; border-radius:6px; font-size:14px; cursor:pointer; font-weight:bold; min-height:40px;}
+  button.btn:hover{background:var(--red-dark);}
+  button.btn.secondary{background:#fff; color:var(--red); border:1px solid var(--red);}
+  button.btn.gold{background:var(--gold); color:#fff;}
+  button.btn.small{padding:6px 10px; font-size:12px; min-height:32px;}
+  button.btn.danger{background:var(--danger);}
+  button.btn:disabled{opacity:.5; cursor:not-allowed;}
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th,td{padding:8px 10px; text-align:left; border-bottom:1px solid var(--grey);}
+  th{background:var(--red); color:#fff; font-size:12px;}
+  tr:nth-child(even){background:#fafafa;}
+  .metric{background:var(--grey); border-radius:8px; padding:12px 14px;}
+  .metric .label{font-size:11px; color:var(--muted); text-transform:uppercase;}
+  .metric .value{font-size:19px; font-weight:bold; color:var(--red); margin-top:2px;}
+  .metric .value.small{font-size:14px;}
+  .metric.warn{background:#FDECEA;}
+  .metric.warn .value{color:var(--danger);}
+  .pill{display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:bold;}
+  .pill.dinein{background:#E3F2FD; color:#1565C0;}
+  .pill.gofood{background:#E8F5E9; color:#2E7D32;}
+  .pill.grabfood{background:#E8F5E9; color:#00695C;}
+  .pill.shopeefood{background:#FFF3E0; color:#EF6C00;}
+  .pill.masuk{background:#E8F5E9; color:#2E7D32;}
+  .pill.keluar{background:#FDECEA; color:#C0392B;}
+  .muted{color:var(--muted); font-size:12px;}
+  .note{background:#FFFBEA; border-left:4px solid var(--gold); padding:10px 14px; font-size:13px; border-radius:0 6px 6px 0; margin-bottom:14px;}
+  .bar-row{display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:12px;}
+  .bar-track{flex:1; background:var(--grey); border-radius:4px; height:16px; overflow:hidden;}
+  .bar-fill{height:100%; background:var(--red); border-radius:4px;}
+  .bar-fill.green{background:var(--green);}
+  .empty{color:var(--muted); font-size:13px; padding:16px; text-align:center;}
+  footer{text-align:center; padding:16px; font-size:11px; color:var(--muted);}
+  .flex-between{display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;}
+  textarea{min-height:90px; resize:vertical;}
+  .ai-response{white-space:pre-wrap; background:var(--grey); padding:12px; border-radius:8px; font-size:13px; margin-top:10px; line-height:1.5;}
+  .error-msg{color:var(--danger); font-size:13px; margin-top:6px;}
+  #login-screen{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;}
+  .login-card{background:#fff; border-radius:12px; padding:28px 26px; max-width:380px; width:100%; box-shadow:0 4px 20px rgba(0,0,0,.08);}
+  .login-card h1{color:var(--red); font-size:24px; margin:0 0 4px;}
+  .login-card p.sub{color:var(--muted); font-size:13px; margin:0 0 20px;}
+  .login-tabs{display:flex; margin-bottom:16px; border-radius:8px; overflow:hidden; border:1px solid var(--grey);}
+  .login-tabs button{flex:1; padding:10px; border:none; background:#fff; cursor:pointer; font-size:13px;}
+  .login-tabs button.active{background:var(--red); color:#fff;}
+  #app-shell{display:none;}
+  /* responsive table -> card list on narrow screens */
+  @media(max-width:640px){
+    table.responsive thead{display:none;}
+    table.responsive, table.responsive tbody, table.responsive tr, table.responsive td{display:block; width:100%;}
+    table.responsive tr{border:1px solid var(--grey); border-radius:8px; margin-bottom:10px; padding:8px 10px; background:#fff;}
+    table.responsive td{border:none; padding:5px 2px; display:flex; justify-content:space-between; gap:10px; font-size:13px;}
+    table.responsive td::before{content:attr(data-label); font-weight:bold; color:var(--muted); font-size:11px; text-transform:uppercase;}
+  }
+  .spinner{display:inline-block; width:16px; height:16px; border:2px solid var(--grey); border-top-color:var(--red); border-radius:50%; animation:spin .7s linear infinite; vertical-align:middle;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div class="login-card">
+    <h1>Fú (福) Cái (财)</h1>
+    <p class="sub">Laporan keuangan bersama — masuk untuk mulai.</p>
+    <div class="login-tabs">
+      <button id="tab-login-btn" class="active">Login</button>
+      <button id="tab-register-btn">Daftar Partner Baru</button>
+    </div>
+    <form id="form-login">
+      <div style="margin-bottom:10px;"><label>Username</label><input id="login-username" required autocomplete="username"></div>
+      <div style="margin-bottom:14px;"><label>Password</label><input id="login-password" type="password" required autocomplete="current-password"></div>
+      <button class="btn" type="submit" style="width:100%;">Masuk</button>
+      <div class="error-msg" id="login-error"></div>
+    </form>
+    <form id="form-register" style="display:none;">
+      <div style="margin-bottom:10px;"><label>Kode Setup (dari admin/Railway env var)</label><input id="reg-code" required></div>
+      <div style="margin-bottom:10px;"><label>Username</label><input id="reg-username" required></div>
+      <div style="margin-bottom:14px;"><label>Password (min. 6 karakter)</label><input id="reg-password" type="password" required></div>
+      <button class="btn gold" type="submit" style="width:100%;">Daftar</button>
+      <div class="error-msg" id="register-error"></div>
+    </form>
+  </div>
+</div>
+
+<div id="app-shell">
+<header>
+  <div class="brand">
+    <h1>Fú (福) Cái (财)</h1>
+    <p>Laporan keuangan bersama 3 partner</p>
+  </div>
+  <div class="user-box">
+    <span id="whoami"></span>
+    <button id="btn-logout">Keluar</button>
+  </div>
+</header>
+
+<nav id="nav"></nav>
+
+<main>
+  <div id="tab-dashboard" class="tab">
+    <div class="card">
+      <div class="flex-between">
+        <h2 style="border:none; margin:0;">Ringkasan</h2>
+        <span class="muted" id="today-label"></span>
+      </div>
+      <div class="grid grid-4" id="dashboard-metrics"></div>
+    </div>
+    <div class="card">
+      <h2>Stok Ayam</h2>
+      <div id="dashboard-stock"></div>
+    </div>
+    <div class="card">
+      <h2>Aktivitas Terbaru</h2>
+      <div id="dashboard-recent"></div>
+    </div>
+  </div>
+
+  <div id="tab-menu" class="tab">
+    <div class="card">
+      <h2>Tambah / Edit Menu</h2>
+      <form id="form-menu" class="grid grid-3">
+        <input type="hidden" id="menu-id">
+        <div><label>Nama Menu</label><input id="menu-nama" required placeholder="mis. Honey Garlic Chicken"></div>
+        <div><label>Bumbu Khas per Porsi (Rp)</label><input id="menu-bumbu" type="number" required></div>
+        <div><label>Harga Jual per Porsi (Rp)</label><input id="menu-harga" type="number" required></div>
+        <div style="grid-column:1/-1; display:flex; gap:8px;">
+          <button type="submit" class="btn">Simpan Menu</button>
+          <button type="button" class="btn secondary" id="menu-cancel">Batal Edit</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Daftar Menu &amp; HPP Otomatis</h2>
+      <p class="muted">Base cost (ayam+nasi+sayur+minyak/gas+kemasan) diambil dari tab Pengaturan &rarr; berubah otomatis kalau harga bahan diubah.</p>
+      <div id="menu-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-penjualan" class="tab">
+    <div class="card">
+      <h2>Catat Penjualan</h2>
+      <form id="form-jual" class="grid grid-4">
+        <div><label>Tanggal</label><input id="jual-tanggal" type="date" required></div>
+        <div><label>Menu</label><select id="jual-menu" required></select></div>
+        <div><label>Jumlah Porsi</label><input id="jual-qty" type="number" min="1" value="1" required></div>
+        <div><label>Channel</label>
+          <select id="jual-channel">
+            <option value="dinein">Dine-in</option>
+            <option value="gofood">GoFood</option>
+            <option value="grabfood">GrabFood</option>
+            <option value="shopeefood">ShopeeFood</option>
+          </select>
+        </div>
+        <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah Penjualan</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="flex-between"><h2 style="border:none; margin:0;">Log Penjualan</h2>
+        <input type="month" id="jual-filter-bulan" style="width:auto;">
+      </div>
+      <div id="jual-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-pengeluaran" class="tab">
+    <div class="card">
+      <h2>Catat Pengeluaran</h2>
+      <form id="form-keluar" class="grid grid-4">
+        <div><label>Tanggal</label><input id="keluar-tanggal" type="date" required></div>
+        <div><label>Kategori</label>
+          <select id="keluar-kategori">
+            <option>Bahan Baku</option>
+            <option>Gaji</option>
+            <option>Listrik & Air</option>
+            <option>Gas</option>
+            <option>Marketing</option>
+            <option>Sewa</option>
+            <option>Perizinan</option>
+            <option>Lain-lain</option>
+          </select>
+        </div>
+        <div><label>Jumlah (Rp)</label><input id="keluar-jumlah" type="number" required></div>
+        <div><label>Catatan</label><input id="keluar-catatan" placeholder="opsional"></div>
+        <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah Pengeluaran</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="flex-between"><h2 style="border:none; margin:0;">Log Pengeluaran</h2>
+        <input type="month" id="keluar-filter-bulan" style="width:auto;">
+      </div>
+      <div id="keluar-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-stok" class="tab">
+    <div class="card">
+      <h2>Catat Stok Ayam</h2>
+      <p class="muted">Konsumsi keluar dihitung otomatis dari penjualan. Di sini cukup catat pembelian (masuk) atau koreksi/waste (keluar manual).</p>
+      <form id="form-stok" class="grid grid-4">
+        <div><label>Tanggal</label><input id="stok-tanggal" type="date" required></div>
+        <div><label>Tipe</label>
+          <select id="stok-tipe">
+            <option value="masuk">Masuk (beli)</option>
+            <option value="keluar">Keluar manual (waste/koreksi)</option>
+          </select>
+        </div>
+        <div><label>Jumlah (kg)</label><input id="stok-jumlah" type="number" step="0.1" required></div>
+        <div><label>Catatan</label><input id="stok-catatan" placeholder="opsional"></div>
+        <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah Catatan Stok</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Log Stok Ayam</h2>
+      <div id="stok-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-laporan" class="tab">
+    <div class="card">
+      <div class="flex-between">
+        <h2 style="border:none; margin:0;">Laporan Laba Rugi</h2>
+        <input type="month" id="laporan-bulan" style="width:auto;">
+      </div>
+      <div id="laporan-body"></div>
+    </div>
+  </div>
+
+  <div id="tab-modal" class="tab">
+    <div class="card">
+      <h2>Tambah Kontribusi Modal</h2>
+      <form id="form-modal" class="grid grid-4">
+        <div><label>Nama Partner</label><input id="modal-nama" required></div>
+        <div><label>Bentuk Kontribusi</label><input id="modal-bentuk" placeholder="Tunai / Ruko in-kind / dll" required></div>
+        <div><label>Nilai (Rp)</label><input id="modal-nilai" type="number" required></div>
+        <div><label>% Kepemilikan</label><input id="modal-persen" type="number" step="0.1" placeholder="mis. 33.3"></div>
+        <div style="grid-column:1/-1;"><button type="submit" class="btn">+ Tambah</button></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Daftar Modal &amp; Bagi Hasil</h2>
+      <p class="muted">Bagi hasil dihitung dari laba bersih bulan yang dipilih di tab Laporan.</p>
+      <div id="modal-list"></div>
+    </div>
+  </div>
+
+  <div id="tab-pengaturan" class="tab">
+    <div class="card">
+      <h2>Asumsi Bahan Baku &amp; Biaya</h2>
+      <form id="form-asumsi" class="grid grid-3"></form>
+      <button class="btn" id="save-asumsi" style="margin-top:10px;">Simpan Pengaturan</button>
+    </div>
+    <div class="card">
+      <h2 style="color:var(--gold);">AI Insight (Groq)</h2>
+      <p class="muted">API key Groq sudah tersambung dari server (aman, tidak tersimpan di browser). Kalau belum bisa dipakai, pastikan admin sudah set <code>GROQ_API_KEY</code> di environment variable Railway.</p>
+    </div>
+  </div>
+
+  <div id="tab-ai" class="tab">
+    <div class="card">
+      <h2 style="color:var(--gold);">AI Insight (Groq)</h2>
+      <p class="muted">Minta AI merangkum performa bulan berjalan &amp; kasih saran singkat, berdasarkan data yang sudah tercatat.</p>
+      <button class="btn gold" id="ai-run">Minta Insight dari AI</button>
+      <div id="ai-output"></div>
+    </div>
+  </div>
+</main>
+
+<footer>Fú Cái Laporan Keuangan Web — data tersimpan bersama di server, bisa diakses semua partner.</footer>
+</div>
+
+<script>
+/* ============ API HELPER ============ */
+async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, {
+    method: opts.method || 'GET',
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: 'same-origin',
+  });
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* no body */ }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+function num(x) { const n = Number(x); return isNaN(n) ? 0 : n; }
+
+/* ============ FORMAT HELPERS ============ */
+function rp(n) {
+  n = Math.round(num(n));
+  const neg = n < 0;
+  n = Math.abs(n);
+  const s = n.toLocaleString('id-ID');
+  return (neg ? '-Rp' : 'Rp') + s;
+}
+function pct(n) { return (num(n) * 100).toFixed(1) + '%'; }
+function todayISO() { return new Date().toISOString().slice(0, 10); }
+function channelLabel(c) { return { dinein: 'Dine-in', gofood: 'GoFood', grabfood: 'GrabFood', shopeefood: 'ShopeeFood' }[c] || c; }
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  const names = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  return names[parseInt(m, 10) - 1] + ' ' + y;
+}
+
+/* ============ STATE ============ */
+var ME = null;
+var SETTINGS = null;
+var MENUS = [];
+
+function baseCostPerPorsi() {
+  if (!SETTINGS) return 0;
+  const s = SETTINGS;
+  const ayam = (num(s.berat_ayam_gram) / 1000) * num(s.harga_ayam_per_kg);
+  return ayam + num(s.nasi_per_porsi) + num(s.sayur_per_porsi) + num(s.minyak_gas_per_porsi) + num(s.kemasan_per_porsi);
+}
+function hppMenu(m) { return baseCostPerPorsi() + num(m.bumbu); }
+function menuById(id) { return MENUS.find(m => m.id == id); }
+function commissionFor(channel) {
+  if (!SETTINGS) return 0;
+  if (channel === 'gofood') return num(SETTINGS.komisi_gofood);
+  if (channel === 'grabfood') return num(SETTINGS.komisi_grabfood);
+  if (channel === 'shopeefood') return num(SETTINGS.komisi_shopeefood);
+  return 0;
+}
+
+/* ============ AUTH FLOW ============ */
+document.getElementById('tab-login-btn').onclick = () => {
+  document.getElementById('tab-login-btn').classList.add('active');
+  document.getElementById('tab-register-btn').classList.remove('active');
+  document.getElementById('form-login').style.display = 'block';
+  document.getElementById('form-register').style.display = 'none';
+};
+document.getElementById('tab-register-btn').onclick = () => {
+  document.getElementById('tab-register-btn').classList.add('active');
+  document.getElementById('tab-login-btn').classList.remove('active');
+  document.getElementById('form-register').style.display = 'block';
+  document.getElementById('form-login').style.display = 'none';
+};
+document.getElementById('form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  document.getElementById('login-error').textContent = '';
+  try {
+    ME = await api('/login', { method: 'POST', body: {
+      username: document.getElementById('login-username').value,
+      password: document.getElementById('login-password').value,
+    }});
+    await boot();
+  } catch (err) { document.getElementById('login-error').textContent = err.message; }
+});
+document.getElementById('form-register').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  document.getElementById('register-error').textContent = '';
+  try {
+    ME = await api('/register', { method: 'POST', body: {
+      setupCode: document.getElementById('reg-code').value,
+      username: document.getElementById('reg-username').value,
+      password: document.getElementById('reg-password').value,
+    }});
+    await boot();
+  } catch (err) { document.getElementById('register-error').textContent = err.message; }
+});
+document.getElementById('btn-logout').onclick = async () => {
+  await api('/logout', { method: 'POST' });
+  location.reload();
+};
+
+/* ============ NAV / TABS ============ */
+const TABS = [
+  ['dashboard', 'Dashboard'],
+  ['menu', 'Menu & HPP'],
+  ['penjualan', 'Penjualan'],
+  ['pengeluaran', 'Pengeluaran'],
+  ['stok', 'Stok Ayam'],
+  ['laporan', 'Laporan'],
+  ['modal', 'Modal & Bagi Hasil'],
+  ['pengaturan', 'Pengaturan'],
+  ['ai', 'AI Insight'],
+];
+function buildNav() {
+  const nav = document.getElementById('nav');
+  nav.innerHTML = '';
+  TABS.forEach(([id, label]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.dataset.tab = id;
+    b.onclick = () => showTab(id);
+    nav.appendChild(b);
+  });
+}
+async function showTab(id) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  await renderTab(id);
+}
+async function renderTab(id) {
+  try {
+    if (id === 'dashboard') await renderDashboard();
+    else if (id === 'menu') { renderMenuList(); }
+    else if (id === 'penjualan') { renderJualForm(); await renderJualList(); }
+    else if (id === 'pengeluaran') { await renderKeluarList(); }
+    else if (id === 'stok') { await renderStokList(); }
+    else if (id === 'laporan') { await renderLaporan(); }
+    else if (id === 'modal') { await renderModal(); }
+    else if (id === 'pengaturan') { renderAsumsiForm(); }
+  } catch (err) {
+    console.error(err);
+    if (err.status === 401) { location.reload(); }
+  }
+}
+
+/* ============ DASHBOARD ============ */
+async function renderDashboard() {
+  document.getElementById('today-label').textContent = new Date().toLocaleDateString('id-ID', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  const d = await api('/dashboard');
+  const metrics = [
+    ['Pendapatan Hari Ini', rp(d.pendapatanHariIni)],
+    ['Porsi Terjual Hari Ini', d.porsiHariIni],
+    ['Pendapatan Bulan Ini', rp(d.pendapatanBulanIni)],
+    ['Laba Bersih Bulan Ini', rp(d.labaBersihBulanIni)],
+  ];
+  document.getElementById('dashboard-metrics').innerHTML = metrics.map(([l, v]) =>
+    `<div class="metric"><div class="label">${l}</div><div class="value ${String(v).length>10?'small':''}">${v}</div></div>`
+  ).join('');
+
+  const low = num(d.stokAyamSaatIni) <= num(d.stokAyamMinimum);
+  document.getElementById('dashboard-stock').innerHTML = `
+    <div class="grid grid-3">
+      <div class="metric ${low?'warn':''}"><div class="label">Estimasi Stok Ayam Saat Ini</div><div class="value small">${num(d.stokAyamSaatIni).toFixed(1)} kg</div></div>
+      <div class="metric"><div class="label">Batas Minimum</div><div class="value small">${num(d.stokAyamMinimum).toFixed(1)} kg</div></div>
+      <div class="metric"><div class="label">Status</div><div class="value small" style="color:${low?'var(--danger)':'var(--green)'}">${low ? '⚠ Perlu Restock' : '✓ Aman'}</div></div>
+    </div>
+    <p class="muted" style="margin-top:8px;">Dihitung dari: total kg masuk − koreksi keluar manual − estimasi konsumsi (total porsi terjual × berat ayam/porsi).</p>
+  `;
+
+  document.getElementById('dashboard-recent').innerHTML = d.activity.length ? `
+    <table class="responsive"><thead><tr><th>Jenis</th><th>Tanggal</th><th>Deskripsi</th><th>Oleh</th></tr></thead>
+    <tbody>${d.activity.map(a => `<tr>
+      <td data-label="Jenis">${a.jenis}</td>
+      <td data-label="Tanggal">${a.tanggal ? a.tanggal.slice(0,10) : ''}</td>
+      <td data-label="Deskripsi">${a.deskripsi}</td>
+      <td data-label="Oleh">${a.username || '-'}</td>
+    </tr>`).join('')}</tbody></table>` : '<div class="empty">Belum ada aktivitas.</div>';
+}
+
+/* ============ MENU ============ */
+async function loadMenus() { MENUS = await api('/menus'); }
+function renderMenuList() {
+  const el = document.getElementById('menu-list');
+  if (!MENUS.length) { el.innerHTML = '<div class="empty">Belum ada menu.</div>'; return; }
+  el.innerHTML = `<table class="responsive"><thead><tr>
+    <th>Menu</th><th>Base Cost</th><th>Bumbu</th><th>HPP</th><th>Harga Jual</th><th>Margin</th><th>Margin %</th><th></th>
+  </tr></thead><tbody>
+  ${MENUS.map(m => {
+    const base = baseCostPerPorsi();
+    const hpp = hppMenu(m);
+    const margin = num(m.harga) - hpp;
+    const marginPct = num(m.harga) ? margin / num(m.harga) : 0;
+    return `<tr>
+      <td data-label="Menu">${m.nama}</td>
+      <td data-label="Base Cost">${rp(base)}</td>
+      <td data-label="Bumbu">${rp(m.bumbu)}</td>
+      <td data-label="HPP"><b>${rp(hpp)}</b></td>
+      <td data-label="Harga Jual">${rp(m.harga)}</td>
+      <td data-label="Margin">${rp(margin)}</td>
+      <td data-label="Margin %">${pct(marginPct)}</td>
+      <td data-label="">
+        <button class="btn small secondary" onclick="editMenu(${m.id})">Edit</button>
+        <button class="btn small danger" onclick="deleteMenu(${m.id})">Hapus</button>
+      </td>
+    </tr>`;
+  }).join('')}
+  </tbody></table>`;
+}
+window.editMenu = function(id) {
+  const m = menuById(id);
+  if (!m) return;
+  document.getElementById('menu-id').value = m.id;
+  document.getElementById('menu-nama').value = m.nama;
+  document.getElementById('menu-bumbu').value = num(m.bumbu);
+  document.getElementById('menu-harga').value = num(m.harga);
+  showTab('menu');
+};
+window.deleteMenu = async function(id) {
+  if (!confirm('Hapus menu ini?')) return;
+  await api('/menus/' + id, { method: 'DELETE' });
+  await loadMenus(); renderMenuList();
+};
+document.getElementById('menu-cancel').onclick = () => {
+  document.getElementById('form-menu').reset();
+  document.getElementById('menu-id').value = '';
+};
+document.getElementById('form-menu').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('menu-id').value;
+  const body = {
+    nama: document.getElementById('menu-nama').value.trim(),
+    bumbu: parseFloat(document.getElementById('menu-bumbu').value) || 0,
+    harga: parseFloat(document.getElementById('menu-harga').value) || 0,
+  };
+  if (id) await api('/menus/' + id, { method: 'PUT', body });
+  else await api('/menus', { method: 'POST', body });
+  e.target.reset();
+  document.getElementById('menu-id').value = '';
+  await loadMenus(); renderMenuList();
+});
+
+/* ============ PENJUALAN ============ */
+function renderJualForm() {
+  const sel = document.getElementById('jual-menu');
+  sel.innerHTML = MENUS.map(m => `<option value="${m.id}">${m.nama}</option>`).join('');
+  if (!document.getElementById('jual-tanggal').value) document.getElementById('jual-tanggal').value = todayISO();
+}
+async function renderJualList() {
+  const filter = document.getElementById('jual-filter-bulan').value;
+  const list = await api('/sales' + (filter ? '?month=' + filter : ''));
+  const el = document.getElementById('jual-list');
+  if (!list.length) { el.innerHTML = '<div class="empty">Belum ada penjualan.</div>'; return; }
+  let totalRev = 0, totalKomisi = 0, totalHpp = 0;
+  const rows = list.map(t => {
+    const harga = num(t.menu_harga), bumbu = num(t.menu_bumbu), qty = num(t.qty);
+    const subtotal = harga * qty;
+    const komisi = subtotal * commissionFor(t.channel);
+    const hpp = (baseCostPerPorsi() + bumbu) * qty;
+    totalRev += subtotal; totalKomisi += komisi; totalHpp += hpp;
+    return `<tr>
+      <td data-label="Tanggal">${t.tanggal.slice(0,10)}</td>
+      <td data-label="Menu">${t.menu_nama || '(menu dihapus)'}</td>
+      <td data-label="Qty">${t.qty}</td>
+      <td data-label="Channel"><span class="pill ${t.channel}">${channelLabel(t.channel)}</span></td>
+      <td data-label="Subtotal">${rp(subtotal)}</td>
+      <td data-label="Komisi">${rp(komisi)}</td>
+      <td data-label="Oleh">${t.created_by_name || '-'}</td>
+      <td data-label=""><button class="btn small danger" onclick="deleteJual(${t.id})">Hapus</button></td>
+    </tr>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="grid grid-3" style="margin-bottom:10px;">
+      <div class="metric"><div class="label">Total Pendapatan Kotor</div><div class="value small">${rp(totalRev)}</div></div>
+      <div class="metric"><div class="label">Total Komisi Platform</div><div class="value small">${rp(totalKomisi)}</div></div>
+      <div class="metric"><div class="label">Total HPP</div><div class="value small">${rp(totalHpp)}</div></div>
+    </div>
+    <table class="responsive"><thead><tr><th>Tanggal</th><th>Menu</th><th>Qty</th><th>Channel</th><th>Subtotal</th><th>Komisi</th><th>Oleh</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+window.deleteJual = async function(id) {
+  await api('/sales/' + id, { method: 'DELETE' });
+  await renderJualList();
+};
+document.getElementById('form-jual').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/sales', { method: 'POST', body: {
+    tanggal: document.getElementById('jual-tanggal').value,
+    menu_id: parseInt(document.getElementById('jual-menu').value),
+    qty: parseInt(document.getElementById('jual-qty').value) || 1,
+    channel: document.getElementById('jual-channel').value,
+  }});
+  document.getElementById('jual-qty').value = 1;
+  await renderJualList();
+});
+document.getElementById('jual-filter-bulan').addEventListener('input', renderJualList);
+
+/* ============ PENGELUARAN ============ */
+async function renderKeluarList() {
+  if (!document.getElementById('keluar-tanggal').value) document.getElementById('keluar-tanggal').value = todayISO();
+  const filter = document.getElementById('keluar-filter-bulan').value;
+  const list = await api('/expenses' + (filter ? '?month=' + filter : ''));
+  const el = document.getElementById('keluar-list');
+  if (!list.length) { el.innerHTML = '<div class="empty">Belum ada pengeluaran.</div>'; return; }
+  const total = list.reduce((s,p)=>s+num(p.jumlah),0);
+  el.innerHTML = `
+    <div class="metric" style="max-width:260px; margin-bottom:10px;"><div class="label">Total Pengeluaran</div><div class="value small">${rp(total)}</div></div>
+    <table class="responsive"><thead><tr><th>Tanggal</th><th>Kategori</th><th>Jumlah</th><th>Catatan</th><th>Oleh</th><th></th></tr></thead>
+    <tbody>${list.map(p => `<tr>
+      <td data-label="Tanggal">${p.tanggal.slice(0,10)}</td><td data-label="Kategori">${p.kategori}</td><td data-label="Jumlah">${rp(p.jumlah)}</td>
+      <td data-label="Catatan">${p.catatan||''}</td><td data-label="Oleh">${p.created_by_name||'-'}</td>
+      <td data-label=""><button class="btn small danger" onclick="deleteKeluar(${p.id})">Hapus</button></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+window.deleteKeluar = async function(id) {
+  await api('/expenses/' + id, { method: 'DELETE' });
+  await renderKeluarList();
+};
+document.getElementById('form-keluar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/expenses', { method: 'POST', body: {
+    tanggal: document.getElementById('keluar-tanggal').value,
+    kategori: document.getElementById('keluar-kategori').value,
+    jumlah: parseFloat(document.getElementById('keluar-jumlah').value) || 0,
+    catatan: document.getElementById('keluar-catatan').value,
+  }});
+  e.target.reset();
+  document.getElementById('keluar-tanggal').value = todayISO();
+  await renderKeluarList();
+});
+document.getElementById('keluar-filter-bulan').addEventListener('input', renderKeluarList);
+
+/* ============ STOK AYAM ============ */
+async function renderStokList() {
+  if (!document.getElementById('stok-tanggal').value) document.getElementById('stok-tanggal').value = todayISO();
+  const list = await api('/stock');
+  const el = document.getElementById('stok-list');
+  if (!list.length) { el.innerHTML = '<div class="empty">Belum ada catatan stok.</div>'; return; }
+  el.innerHTML = `<table class="responsive"><thead><tr><th>Tanggal</th><th>Tipe</th><th>Jumlah</th><th>Catatan</th><th>Oleh</th><th></th></tr></thead>
+  <tbody>${list.map(s => `<tr>
+    <td data-label="Tanggal">${s.tanggal.slice(0,10)}</td>
+    <td data-label="Tipe"><span class="pill ${s.tipe}">${s.tipe}</span></td>
+    <td data-label="Jumlah">${num(s.jumlah_kg).toFixed(1)} kg</td>
+    <td data-label="Catatan">${s.catatan||''}</td>
+    <td data-label="Oleh">${s.created_by_name||'-'}</td>
+    <td data-label=""><button class="btn small danger" onclick="deleteStok(${s.id})">Hapus</button></td>
+  </tr>`).join('')}</tbody></table>`;
+}
+window.deleteStok = async function(id) {
+  await api('/stock/' + id, { method: 'DELETE' });
+  await renderStokList();
+};
+document.getElementById('form-stok').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/stock', { method: 'POST', body: {
+    tanggal: document.getElementById('stok-tanggal').value,
+    tipe: document.getElementById('stok-tipe').value,
+    jumlah_kg: parseFloat(document.getElementById('stok-jumlah').value) || 0,
+    catatan: document.getElementById('stok-catatan').value,
+  }});
+  e.target.reset();
+  document.getElementById('stok-tanggal').value = todayISO();
+  await renderStokList();
+});
+
+/* ============ LAPORAN ============ */
+async function renderLaporan() {
+  const bulanEl = document.getElementById('laporan-bulan');
+  if (!bulanEl.value) bulanEl.value = todayISO().slice(0, 7);
+  const ym = bulanEl.value;
+  const report = await api('/report?month=' + ym);
+  const row = (label, val, bold) => `<tr ${bold?'style="font-weight:bold;background:#F9F1E7;"':''}><td>${label}</td><td style="text-align:right;">${rp(val)}</td></tr>`;
+  document.getElementById('laporan-body').innerHTML = `
+    <p class="muted">Periode: <b>${monthLabel(ym)}</b> — ${report.jumlahTransaksi} transaksi penjualan, ${report.jumlahPengeluaran} catatan pengeluaran</p>
+    <table>
+      <tbody>
+        ${row('Pendapatan Kotor', report.pendapatanKotor)}
+        ${row('(-) Komisi Platform Delivery', -report.komisi)}
+        ${row('Pendapatan Bersih', report.pendapatanBersih, true)}
+        ${row('(-) HPP (Harga Pokok Penjualan)', -report.hpp)}
+        ${row('LABA KOTOR', report.labaKotor, true)}
+        ${row('(-) Total Pengeluaran Operasional', -report.totalPengeluaran)}
+        ${row('LABA BERSIH', report.labaBersih, true)}
+      </tbody>
+    </table>
+    <h3 style="margin-top:20px; font-size:14px; color:var(--red);">Rincian Pengeluaran per Kategori</h3>
+    ${Object.keys(report.byKategori).length ? `<table><tbody>${Object.entries(report.byKategori).map(([k,v])=>row(k,v)).join('')}</tbody></table>` : '<div class="empty">Belum ada pengeluaran bulan ini.</div>'}
+  `;
+}
+document.getElementById('laporan-bulan').addEventListener('input', () => { renderLaporan(); renderModal(); });
+
+/* ============ MODAL & BAGI HASIL ============ */
+async function renderModal() {
+  const list = await api('/partners');
+  const el = document.getElementById('modal-list');
+  const ym = document.getElementById('laporan-bulan').value || todayISO().slice(0,7);
+  const report = await api('/report?month=' + ym);
+  const totalModal = list.reduce((s,m)=>s+num(m.nilai),0);
+  const totalPersen = list.reduce((s,m)=>s+num(m.persen),0);
+  if (!list.length) { el.innerHTML = '<div class="empty">Belum ada data modal. Tambah di form atas.</div>'; return; }
+  el.innerHTML = `
+    <div class="grid grid-2" style="margin-bottom:10px;">
+      <div class="metric"><div class="label">Total Modal Tercatat</div><div class="value small">${rp(totalModal)}</div></div>
+      <div class="metric"><div class="label">Laba Bersih ${monthLabel(ym)} (acuan bagi hasil)</div><div class="value small">${rp(report.labaBersih)}</div></div>
+    </div>
+    <table class="responsive"><thead><tr><th>Partner</th><th>Kontribusi</th><th>Nilai</th><th>%</th><th>Bagi Hasil Bulan Ini</th><th></th></tr></thead>
+    <tbody>${list.map(m => `<tr>
+      <td data-label="Partner">${m.nama}</td><td data-label="Kontribusi">${m.bentuk||''}</td><td data-label="Nilai">${rp(m.nilai)}</td><td data-label="%">${num(m.persen)}%</td>
+      <td data-label="Bagi Hasil">${rp(report.labaBersih * num(m.persen) / 100)}</td>
+      <td data-label=""><button class="btn small danger" onclick="deleteModal(${m.id})">Hapus</button></td>
+    </tr>`).join('')}</tbody></table>
+    <p class="muted" style="margin-top:8px;">Total persen kepemilikan saat ini: <b>${totalPersen.toFixed(1)}%</b> ${Math.abs(totalPersen-100)>0.5 ? '<span style="color:var(--danger)">(harus 100%)</span>' : '✓'}</p>
+  `;
+}
+window.deleteModal = async function(id) {
+  await api('/partners/' + id, { method: 'DELETE' });
+  await renderModal();
+};
+document.getElementById('form-modal').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await api('/partners', { method: 'POST', body: {
+    nama: document.getElementById('modal-nama').value,
+    bentuk: document.getElementById('modal-bentuk').value,
+    nilai: parseFloat(document.getElementById('modal-nilai').value) || 0,
+    persen: parseFloat(document.getElementById('modal-persen').value) || 0,
+  }});
+  e.target.reset();
+  await renderModal();
+});
+
+/* ============ PENGATURAN ============ */
+const ASUMSI_FIELDS = [
+  ['harga_ayam_per_kg', 'Harga Ayam per Kg (Rp)'],
+  ['berat_ayam_gram', 'Berat Ayam per Porsi (gram)'],
+  ['nasi_per_porsi', 'Nasi per Porsi (Rp)'],
+  ['sayur_per_porsi', 'Sayur Pelengkap per Porsi (Rp)'],
+  ['minyak_gas_per_porsi', 'Minyak & Gas per Porsi (Rp)'],
+  ['kemasan_per_porsi', 'Kemasan per Porsi (Rp)'],
+  ['hari_buka_per_bulan', 'Hari Buka per Bulan'],
+  ['target_porsi_per_hari', 'Target Porsi per Hari'],
+  ['komisi_gofood', 'Komisi GoFood (0-1, mis. 0.2 = 20%)'],
+  ['komisi_grabfood', 'Komisi GrabFood (0-1)'],
+  ['komisi_shopeefood', 'Komisi ShopeeFood (0-1)'],
+  ['stok_ayam_minimum_kg', 'Batas Minimum Stok Ayam (kg)'],
+];
+function renderAsumsiForm() {
+  const form = document.getElementById('form-asumsi');
+  form.innerHTML = ASUMSI_FIELDS.map(([key, label]) => `
+    <div><label>${label}</label><input type="number" step="any" data-key="${key}" value="${num(SETTINGS[key])}"></div>
+  `).join('');
+}
+document.getElementById('save-asumsi').onclick = async () => {
+  const body = {};
+  document.querySelectorAll('#form-asumsi input').forEach(inp => { body[inp.dataset.key] = parseFloat(inp.value) || 0; });
+  SETTINGS = await api('/settings', { method: 'PUT', body });
+  renderMenuList();
+  alert('Pengaturan disimpan.');
+};
+
+/* ============ AI INSIGHT ============ */
+document.getElementById('ai-run').onclick = async () => {
+  const out = document.getElementById('ai-output');
+  out.innerHTML = '<p class="muted"><span class="spinner"></span> Meminta insight dari Groq...</p>';
+  try {
+    const ym = document.getElementById('laporan-bulan').value || todayISO().slice(0,7);
+    const data = await api('/ai-insight', { method: 'POST', body: { month: ym } });
+    out.innerHTML = `<div class="ai-response">${(data.reply||'').replace(/</g,'&lt;')}</div>`;
+  } catch (err) {
+    out.innerHTML = `<div class="ai-response" style="color:var(--danger);">${err.message}</div>`;
+  }
+};
+
+/* ============ BOOT ============ */
+async function boot() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app-shell').style.display = 'block';
+  document.getElementById('whoami').textContent = ME.username;
+  SETTINGS = await api('/settings');
+  await loadMenus();
+  buildNav();
+  await showTab('dashboard');
+}
+
+(async function init() {
+  try {
+    ME = await api('/me');
+    await boot();
+  } catch (e) {
+    document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('app-shell').style.display = 'none';
+  }
+})();
+</script>
+</body>
+</html>
