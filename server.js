@@ -299,41 +299,72 @@ app.delete('/api/stock/:id', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------------- helper: compute report for a month ----------------
-   Angka penjualan dibaca dari snapshot yang dibekukan saat transaksi
-   dicatat, dengan COALESCE ke asumsi berjalan hanya untuk baris lama
-   yang belum sempat di-backfill. Efeknya: laporan bulan yang sudah
-   ditutup tidak berubah lagi walau harga bahan diperbarui.          */
+/* ---------------- ekspresi harga/HPP/komisi bersama -----------------
+   Dipakai beberapa query (laporan bulanan, rekap semua bulan, menu
+   terlaris). Ditaruh di satu tempat supaya rumusnya tidak sempat
+   bercabang jadi dua versi yang diam-diam beda hasilnya.
+   Angka dibaca dari snapshot yang dibekukan saat transaksi dicatat;
+   COALESCE hanya jaring pengaman untuk baris lama.                  */
+function salesExprParams(s) {
+  return [
+    Number(s.markup_delivery),
+    // base cost TANPA kemasan, supaya kemasan bisa dipilih per channel
+    (Number(s.berat_ayam_gram) / 1000) * Number(s.harga_ayam_per_kg)
+      + Number(s.nasi_per_porsi) + Number(s.sayur_per_porsi) + Number(s.minyak_gas_per_porsi),
+    Number(s.kemasan_dinein_per_porsi),
+    Number(s.kemasan_per_porsi),
+    Number(s.komisi_gofood), Number(s.komisi_grabfood), Number(s.komisi_shopeefood),
+  ];
+}
+// o = nomor parameter pertama (1-based) untuk 7 nilai dari salesExprParams
+function salesExprSQL(o) {
+  return {
+    harga: `COALESCE(s.harga_snapshot, CASE
+              WHEN s.channel='dinein' THEN m.harga
+              ELSE COALESCE(m.harga_delivery, m.harga * (1 + $${o}::numeric)) END)`,
+    hpp: `COALESCE(s.hpp_snapshot, $${o + 1}::numeric
+            + CASE WHEN s.channel='dinein' THEN $${o + 2}::numeric ELSE $${o + 3}::numeric END
+            + m.bumbu)`,
+    komisi: `COALESCE(s.komisi_persen_snapshot, CASE s.channel
+               WHEN 'gofood' THEN $${o + 4}::numeric
+               WHEN 'grabfood' THEN $${o + 5}::numeric
+               WHEN 'shopeefood' THEN $${o + 6}::numeric
+               ELSE 0 END)`,
+  };
+}
+
+/* Membagi laba satu bulan: pajak, cadangan kas, lalu sisanya dibagi.
+   Bulan yang rugi TIDAK dibagikan ke partner — kerugiannya menggerus
+   cadangan kas, supaya persentase kepemilikan tidak berubah-ubah dan
+   partner tidak "menyetor" tiap kali bulan jelek.                   */
+function bagiLaba(omset, labaBersih, s) {
+  const pphFinal = omset * Number(s.pph_final_persen);
+  const labaSetelahPajak = labaBersih - pphFinal;
+  let cadanganKas, labaDibagikan;
+  if (labaSetelahPajak >= 0) {
+    cadanganKas = labaSetelahPajak * Number(s.cadangan_kas_persen);
+    labaDibagikan = labaSetelahPajak - cadanganKas;
+  } else {
+    cadanganKas = labaSetelahPajak; // negatif: rugi memakan cadangan
+    labaDibagikan = 0;
+  }
+  return { pphFinal, labaSetelahPajak, cadanganKas, labaDibagikan };
+}
+
+/* ---------------- helper: compute report for a month ---------------- */
 async function computeReport(month) {
   const settingsRes = await query('SELECT * FROM settings WHERE id=1');
   const s = settingsRes.rows[0];
+  const E = salesExprSQL(2); // $1 = bulan
 
   const salesRes = await query(
     `SELECT s.qty, s.channel, s.menu_id, m.nama,
-            COALESCE(s.harga_snapshot, CASE
-              WHEN s.channel='dinein' THEN m.harga
-              ELSE COALESCE(m.harga_delivery, m.harga * (1 + $2::numeric))
-            END) AS harga,
-            COALESCE(s.hpp_snapshot, $3::numeric
-              + CASE WHEN s.channel='dinein' THEN $4::numeric ELSE $5::numeric END
-              + m.bumbu) AS hpp_porsi,
-            COALESCE(s.komisi_persen_snapshot, CASE s.channel
-              WHEN 'gofood' THEN $6::numeric
-              WHEN 'grabfood' THEN $7::numeric
-              WHEN 'shopeefood' THEN $8::numeric
-              ELSE 0 END) AS komisi_persen
+            ${E.harga} AS harga,
+            ${E.hpp} AS hpp_porsi,
+            ${E.komisi} AS komisi_persen
        FROM sales s JOIN menus m ON m.id = s.menu_id
       WHERE s.deleted_at IS NULL AND date_trunc('month', s.tanggal) = $1::date`,
-    [
-      month + '-01',
-      Number(s.markup_delivery),
-      // bagian base cost tanpa kemasan, supaya kemasan bisa dipilih per channel
-      (Number(s.berat_ayam_gram) / 1000) * Number(s.harga_ayam_per_kg)
-        + Number(s.nasi_per_porsi) + Number(s.sayur_per_porsi) + Number(s.minyak_gas_per_porsi),
-      Number(s.kemasan_dinein_per_porsi),
-      Number(s.kemasan_per_porsi),
-      Number(s.komisi_gofood), Number(s.komisi_grabfood), Number(s.komisi_shopeefood),
-    ]
+    [month + '-01', ...salesExprParams(s)]
   );
   const expRes = await query(
     `SELECT kategori, jumlah, is_tetap FROM expenses
@@ -390,10 +421,8 @@ async function computeReport(month) {
 
   // Pajak & kas. PPh Final UMKM dihitung dari omzet bruto (0,5%), bukan
   // dari laba — itu memang cara hitungnya, jadi tetap kena walau rugi.
-  const pphFinal = pendapatanKotor * Number(s.pph_final_persen);
-  const labaSetelahPajak = labaBersih - pphFinal;
-  const cadanganKas = Math.max(0, labaSetelahPajak) * Number(s.cadangan_kas_persen);
-  const labaDibagikan = labaSetelahPajak - cadanganKas;
+  const { pphFinal, labaSetelahPajak, cadanganKas, labaDibagikan } =
+    bagiLaba(pendapatanKotor, labaBersih, s);
 
   // BEP: berapa porsi harus terjual supaya biaya tetap tertutup.
   const cmPerPorsi = totalPorsi ? (pendapatanBersih - hpp) / totalPorsi : 0;
@@ -440,6 +469,154 @@ async function computeReport(month) {
   };
 }
 
+/* ---------------- LABA DITAHAN (akumulasi semua bulan) --------------
+   Pertanyaannya: "uang laba yang tidak dibagi sudah numpuk berapa, cukup
+   buat muterin usaha atau belum?" Dihitung per bulan lalu dijumlahkan,
+   bukan dari total sekaligus — karena cadangan itu persentase dari laba
+   TIAP bulan, dan bulan yang rugi harus menggerus, bukan menambah.   */
+async function computeLabaDitahan() {
+  const settingsRes = await query('SELECT * FROM settings WHERE id=1');
+  const s = settingsRes.rows[0];
+  const E = salesExprSQL(1);
+
+  const perBulanRes = await query(
+    `WITH jual AS (
+       SELECT to_char(date_trunc('month', s.tanggal),'YYYY-MM') AS ym,
+              SUM((${E.harga}) * s.qty) AS omset,
+              SUM((${E.harga}) * s.qty * (${E.komisi})) AS komisi,
+              SUM((${E.hpp}) * s.qty) AS hpp
+         FROM sales s JOIN menus m ON m.id = s.menu_id
+        WHERE s.deleted_at IS NULL
+        GROUP BY 1
+     ), biaya AS (
+       SELECT to_char(date_trunc('month', tanggal),'YYYY-MM') AS ym,
+              SUM(jumlah) AS pengeluaran
+         FROM expenses WHERE deleted_at IS NULL GROUP BY 1
+     )
+     SELECT COALESCE(j.ym, b.ym) AS ym,
+            COALESCE(j.omset,0)::float AS omset,
+            COALESCE(j.komisi,0)::float AS komisi,
+            COALESCE(j.hpp,0)::float AS hpp,
+            COALESCE(b.pengeluaran,0)::float AS pengeluaran
+       FROM jual j FULL OUTER JOIN biaya b ON b.ym = j.ym
+      ORDER BY 1`,
+    salesExprParams(s)
+  );
+
+  let kumulatif = 0;
+  const perBulan = perBulanRes.rows.map((r) => {
+    const labaBersih = r.omset - r.komisi - r.hpp - r.pengeluaran;
+    const d = bagiLaba(r.omset, labaBersih, s);
+    kumulatif += d.cadanganKas;
+    return {
+      month: r.ym, omset: r.omset, labaBersih,
+      cadanganKas: d.cadanganKas, labaDibagikan: d.labaDibagikan,
+      ditahanKumulatif: kumulatif,
+    };
+  });
+  return { kumulatif, perBulan };
+}
+
+/* ---------------- MENU TERLARIS + saran produksi -------------------
+   "Kalau terlaris konsisten seminggu, produksinya ditingkatin?" — makanya
+   yang dihitung bukan cuma total qty, tapi berapa HARI menu itu jadi
+   nomor satu. Satu hari ramai karena pesanan borongan tidak sama dengan
+   laris beneran.                                                     */
+async function computeTerlaris(hari) {
+  const settingsRes = await query('SELECT * FROM settings WHERE id=1');
+  const s = settingsRes.rows[0];
+  const E = salesExprSQL(2); // $1 = jumlah hari
+
+  const rowsRes = await query(
+    `SELECT s.tanggal::text AS tanggal, m.nama,
+            SUM(s.qty)::int AS qty,
+            SUM((${E.harga}) * s.qty - (${E.harga}) * s.qty * (${E.komisi}) - (${E.hpp}) * s.qty)::float AS cm
+       FROM sales s JOIN menus m ON m.id = s.menu_id
+      WHERE s.deleted_at IS NULL
+        AND s.tanggal > CURRENT_DATE - ($1::int * INTERVAL '1 day')
+      GROUP BY s.tanggal, m.nama
+      ORDER BY s.tanggal DESC, qty DESC`,
+    [hari, ...salesExprParams(s)]
+  );
+
+  const perHari = {};   // tanggal -> [{nama, qty, cm}]
+  const total = {};     // nama -> {porsi, cm, hariJuara, hariAda}
+  for (const r of rowsRes.rows) {
+    (perHari[r.tanggal] = perHari[r.tanggal] || []).push({ nama: r.nama, qty: r.qty, cm: r.cm });
+    const t = total[r.nama] || (total[r.nama] = { nama: r.nama, porsi: 0, cm: 0, hariJuara: 0, hariAda: 0 });
+    t.porsi += r.qty; t.cm += r.cm; t.hariAda += 1;
+  }
+  const tanggalList = Object.keys(perHari).sort().reverse();
+  tanggalList.forEach((tgl) => {
+    const list = perHari[tgl].slice().sort((a, b) => b.qty - a.qty);
+    if (list.length) total[list[0].nama].hariJuara += 1;
+  });
+
+  const hariJualan = tanggalList.length;
+  const ranking = Object.values(total)
+    .map((t) => ({
+      ...t,
+      cmPerPorsi: t.porsi ? t.cm / t.porsi : 0,
+      rataPorsiPerHari: hariJualan ? t.porsi / hariJualan : 0,
+      konsistensi: hariJualan ? t.hariJuara / hariJualan : 0,
+    }))
+    .sort((a, b) => b.porsi - a.porsi);
+
+  // Saran produksi hanya kalau datanya cukup. Di bawah 3 hari jualan,
+  // "terlaris" masih kebetulan, bukan pola.
+  const cukupData = hariJualan >= 3;
+  const juara = ranking.find((r) => r.konsistensi >= 0.6);
+  const cmTertinggi = ranking.length ? Math.max(...ranking.map((r) => r.cmPerPorsi)) : 0;
+  let saran = null;
+  if (!cukupData) {
+    saran = {
+      status: 'kurang-data',
+      pesan: `Baru ${hariJualan} hari ada penjualan dalam ${hari} hari terakhir. Butuh minimal 3 hari sebelum polanya bisa dipercaya.`,
+    };
+  } else if (juara) {
+    const target = Math.ceil(juara.rataPorsiPerHari * 1.2);
+    const marginTipis = cmTertinggi > 0 && juara.cmPerPorsi < cmTertinggi * 0.85;
+    saran = {
+      status: 'naikkan',
+      menu: juara.nama,
+      pesan: `${juara.nama} jadi terlaris di ${juara.hariJuara} dari ${hariJualan} hari jualan `
+        + `(rata-rata ${juara.rataPorsiPerHari.toFixed(1)} porsi/hari). Polanya konsisten — siapkan stok `
+        + `untuk ${target} porsi/hari (rata-rata + 20% buffer).`,
+      peringatan: marginTipis
+        ? `Tapi margin ${juara.nama} cuma Rp${Math.round(juara.cmPerPorsi).toLocaleString('id-ID')}/porsi, `
+          + `di bawah menu termahal Rp${Math.round(cmTertinggi).toLocaleString('id-ID')}/porsi. `
+          + `Menaikkan produksi menu ini menambah omset tapi tidak seimbang menambah laba — `
+          + `pertimbangkan naikkan harganya dulu, atau dorong menu yang marginnya lebih tebal.`
+        : null,
+    };
+  } else {
+    saran = {
+      status: 'belum-konsisten',
+      pesan: `Belum ada menu yang dominan dalam ${hariJualan} hari jualan terakhir — juaranya gantian. `
+        + `Belum perlu mengubah produksi; teruskan porsi seimbang dulu.`,
+    };
+  }
+
+  const hariIni = new Date().toISOString().slice(0, 10);
+  return {
+    hari, hariJualan, ranking, saran,
+    hariIni: (perHari[hariIni] || []).slice().sort((a, b) => b.qty - a.qty),
+  };
+}
+
+app.get('/api/terlaris', requireAuth, async (req, res) => {
+  try {
+    const hari = Math.min(90, Math.max(1, parseInt(req.query.hari) || 7));
+    res.json(await computeTerlaris(hari));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Gagal menghitung menu terlaris.' }); }
+});
+
+app.get('/api/laba-ditahan', requireAuth, async (req, res) => {
+  try {
+    res.json(await computeLabaDitahan());
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Gagal menghitung laba ditahan.' }); }
+});
+
 app.get('/api/report', requireAuth, async (req, res) => {
   const month = req.query.month || new Date().toISOString().slice(0, 7);
   try {
@@ -454,14 +631,26 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   const thisMonth = today.slice(0, 7);
   const report = await computeReport(thisMonth);
 
+  const cfgRes0 = await query('SELECT * FROM settings WHERE id=1');
+  const s0 = cfgRes0.rows[0];
+  const Ed = salesExprSQL(2); // $1 = tanggal
   const todayRes = await query(
-    `SELECT s.qty, COALESCE(s.harga_snapshot, m.harga) AS harga
+    `SELECT s.qty, ${Ed.harga} AS harga, ${Ed.hpp} AS hpp_porsi, ${Ed.komisi} AS komisi_persen
        FROM sales s JOIN menus m ON m.id=s.menu_id
       WHERE s.deleted_at IS NULL AND s.tanggal = $1`,
-    [today]
+    [today, ...salesExprParams(s0)]
   );
-  const pendapatanHariIni = todayRes.rows.reduce((a, r) => a + Number(r.harga) * Number(r.qty), 0);
-  const porsiHariIni = todayRes.rows.reduce((a, r) => a + Number(r.qty), 0);
+  let pendapatanHariIni = 0, hppHariIni = 0, komisiHariIni = 0, porsiHariIni = 0;
+  todayRes.rows.forEach((r) => {
+    const qty = Number(r.qty), harga = Number(r.harga);
+    pendapatanHariIni += harga * qty;
+    hppHariIni += Number(r.hpp_porsi) * qty;
+    komisiHariIni += harga * qty * Number(r.komisi_persen);
+    porsiHariIni += qty;
+  });
+  // "Revenue" dalam istilah kalian = Omset - HPP.
+  const revenueHariIni = pendapatanHariIni - hppHariIni;
+  const revenueBulanIni = report.pendapatanKotor - report.hpp;
   const porsiBulanIni = report.totalPorsi;
 
   // stock — 'keluar' dan 'waste' dua-duanya mengurangi stok, jadi harus
@@ -499,15 +688,24 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     ORDER BY created_at DESC LIMIT 10
   `);
 
+  const [ditahan, terlaris] = await Promise.all([computeLabaDitahan(), computeTerlaris(7)]);
+
   res.json({
-    pendapatanHariIni, porsiHariIni,
+    // Ringkasan sesuai urutan yang diminta partner
+    omsetBulanIni: report.pendapatanKotor,
+    porsiHariIni, targetPorsiPerHari: report.targetPorsiPerHari,
+    revenueHariIni, revenueBulanIni,
+    labaDitahan: ditahan.kumulatif,
+    labaDitahanBulanIni: report.cadanganKas,
+
+    pendapatanHariIni, komisiHariIni, hppHariIni,
     pendapatanBulanIni: report.pendapatanKotor, porsiBulanIni,
     labaBersihBulanIni: report.labaBersih,
+    labaDibagikanBulanIni: report.labaDibagikan,
     marginPersen: report.marginPersen,
-    targetPorsiPerHari: report.targetPorsiPerHari,
     bep: report.bep,
     waste: report.waste,
-    perChannel: report.perChannel,
+    terlaris,
     stokAyamSaatIni, stokAyamMinimum: Number(s.stok_ayam_minimum_kg),
     activity: activityRes.rows,
   });
